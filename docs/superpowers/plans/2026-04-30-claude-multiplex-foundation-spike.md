@@ -89,15 +89,33 @@ Expected output includes:
 - `tauri-cli` version `2.x`
 - No red errors. (If WebView2 is missing, the message will say so — install Microsoft Edge WebView2 Runtime and re-run.)
 
-- [ ] **Step 4: Run dev mode to confirm the default app launches**
+- [ ] **Step 4: Add a project-local cargo config**
 
-```bash
-npm run tauri dev
+Create `claude-multiplex/.cargo/config.toml` with:
+
+```toml
+[http]
+# Disable certificate revocation checking. Required when building behind
+# corporate SSL inspection that blocks OCSP/CRL traffic; without this,
+# cargo fails with CRYPT_E_NO_REVOCATION_CHECK on Windows. This is a
+# build-time-only setting and does not affect the resulting binary.
+check-revoke = false
 ```
 
-Expected: a Tauri window opens showing the default "Welcome to Tauri" sample page with a greet input. Close the window (or Ctrl+C in terminal) once verified.
+This is harmless on networks where revocation checking would have worked, and necessary on enterprise-managed Windows machines with SSL inspection. Skipping this step typically causes `cargo check`/`cargo build` to fail when fetching crates from `crates.io`.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 5: Verify the Rust side compiles**
+
+**IMPORTANT — do NOT run `npm run tauri dev`.** That opens an interactive window and will hang in non-interactive shells. Verify the build with `cargo check` instead:
+
+```bash
+cd claude-multiplex
+cargo check --manifest-path src-tauri/Cargo.toml
+```
+
+Expected: completes with no errors. (Compile warnings are fine; errors are not.) First run will fetch and compile all transitive Tauri dependencies and may take 2–3 minutes. Subsequent runs are seconds.
+
+- [ ] **Step 6: Commit**
 
 ```bash
 cd "C:/Users/jeastaugh/source/repos/Experiments/WorkSpace"
