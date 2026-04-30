@@ -1,8 +1,5 @@
-use crate::paths;
 use crate::pty::{self, PtySession};
-use chrono::Utc;
 use std::collections::HashMap;
-use std::fs;
 use std::sync::Mutex;
 use std::thread;
 use tauri::{AppHandle, Emitter, State};
@@ -90,22 +87,4 @@ pub fn pty_kill(state: State<'_, AppState>, session_id: String) -> Result<(), St
         .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
     session.kill().map_err(|e| format!("kill failed: {e}"))?;
     Ok(())
-}
-
-#[tauri::command]
-pub fn cache_pasted_image(
-    session_id: String,
-    bytes: Vec<u8>,
-    ext: String,
-) -> Result<String, String> {
-    let allowed_ext = matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp");
-    if !allowed_ext {
-        return Err(format!("rejected ext: {}", ext));
-    }
-    let dir = paths::paste_cache_for(&session_id).map_err(|e| format!("path: {e}"))?;
-    let ts = Utc::now().format("%Y%m%dT%H%M%S%3f").to_string();
-    let filename = format!("paste-{ts}.{ext}");
-    let full = dir.join(&filename);
-    fs::write(&full, &bytes).map_err(|e| format!("write: {e}"))?;
-    Ok(full.to_string_lossy().to_string())
 }

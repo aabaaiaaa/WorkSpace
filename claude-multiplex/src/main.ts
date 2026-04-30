@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { mountTerminal, TerminalHandle } from "./terminal";
-import { tryHandleImagePaste } from "./paste";
 
 interface SpawnArgs {
   cmd: string;
@@ -20,7 +20,10 @@ let termHandle: TerminalHandle | null = null;
 async function spawnSession(args: SpawnArgs): Promise<void> {
   if (sessionId) {
     await killSession();
+    termHandle?.term.write("\r\n"); // blank-line separator before respawn output
   }
+  termHandle?.term.options && (termHandle.term.options.cursorBlink = true);
+  termHandle?.term.write('\x1b[?25h'); // DECTCEM show cursor
   sessionId = await invoke<string>("spawn_pty", args as unknown as Record<string, unknown>);
 
   unlistenData = await listen<number[]>(`pty:data:${sessionId}`, e => {
@@ -31,6 +34,8 @@ async function spawnSession(args: SpawnArgs): Promise<void> {
   unlistenExit = await listen(`pty:exit:${sessionId}`, () => {
     if (termHandle) {
       termHandle.term.writeln("\r\n[process exited]");
+      termHandle.term.options.cursorBlink = false;
+      termHandle.term.write('\x1b[?25l'); // DECTCEM hide cursor
     }
     sessionId = null;
   });
@@ -55,6 +60,50 @@ window.addEventListener("DOMContentLoaded", () => {
   const termContainer = document.getElementById("term");
   if (!termContainer) throw new Error("missing #term");
   termHandle = mountTerminal(termContainer);
+
+  // Ctrl+V / Ctrl+C interception: xterm consumes these keydown events in
+  // WebView2 before the browser paste/copy events fire, so we must handle
+  // them here and route through the Tauri clipboard plugin.
+  termHandle.term.attachCustomKeyEventHandler((event: KeyboardEvent): boolean => {
+    if (event.type !== "keydown") return true;
+    if (!event.ctrlKey || event.shiftKey || event.altKey) return true;
+
+    if (event.key === "v" || event.key === "V") {
+      // Paste: read clipboard text and write to PTY.
+      (async () => {
+        try {
+          const text = await readText();
+          if (text && sessionId) {
+            const bytes = Array.from(new TextEncoder().encode(text));
+            await invoke("pty_write", { sessionId, data: bytes });
+          }
+        } catch (e) {
+          console.warn("clipboard paste failed:", e);
+        }
+      })();
+      return false; // suppress xterm default
+    }
+
+    if (event.key === "c" || event.key === "C") {
+      const term = termHandle!.term;
+      if (term.hasSelection()) {
+        // Copy selection to clipboard.
+        (async () => {
+          try {
+            await writeText(term.getSelection());
+            term.clearSelection();
+          } catch (e) {
+            console.warn("clipboard copy failed:", e);
+          }
+        })();
+        return false; // suppress xterm default (which would send SIGINT)
+      }
+      return true; // no selection → let xterm send \x03 / SIGINT
+    }
+
+    return true;
+  });
+
   termHandle.term.writeln("Claude Multiplex spike");
   termHandle.term.writeln('Use the bar above to spawn a command. Try "claude" with a working directory.');
 
@@ -101,23 +150,6 @@ window.addEventListener("DOMContentLoaded", () => {
       await invoke("pty_write", { sessionId, data: bytes });
     } catch (e) {
       console.warn("pty_write failed:", e);
-    }
-  });
-
-  // Image paste: intercept on the term container (where xterm receives focus events).
-  termContainer.addEventListener("paste", async (ev) => {
-    if (!sessionId) return;
-    const result = await tryHandleImagePaste(ev as ClipboardEvent, sessionId);
-    if (!result) return; // not an image; let xterm handle text paste normally
-    ev.preventDefault();
-    // Inject @<path> + space into the PTY as if the user had typed it.
-    const text = `@${result.path} `;
-    const bytes = Array.from(new TextEncoder().encode(text));
-    try {
-      await invoke("pty_write", { sessionId, data: bytes });
-      termHandle!.term.writeln(`\r\n[paste: ${result.filename} attached as @<path>]`);
-    } catch (e) {
-      console.warn("paste injection failed:", e);
     }
   });
 

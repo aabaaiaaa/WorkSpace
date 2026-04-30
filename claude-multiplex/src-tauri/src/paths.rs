@@ -10,13 +10,6 @@ pub fn local_app_dir() -> Result<PathBuf> {
     Ok(path)
 }
 
-/// Returns %LOCALAPPDATA%\ClaudeMultiplex\paste-cache\<session_id> (creating it if needed).
-pub fn paste_cache_for(session_id: &str) -> Result<PathBuf> {
-    let path = local_app_dir()?.join("paste-cache").join(session_id);
-    std::fs::create_dir_all(&path)?;
-    Ok(path)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -26,15 +19,5 @@ mod tests {
         let path = local_app_dir().expect("resolves");
         assert!(path.is_dir(), "expected directory: {}", path.display());
         assert!(path.ends_with("ClaudeMultiplex"));
-    }
-
-    #[test]
-    fn paste_cache_for_creates_session_dir() {
-        let id = "test-session-paste-cache";
-        let path = paste_cache_for(id).expect("resolves");
-        assert!(path.is_dir());
-        assert!(path.ends_with(format!("paste-cache\\{}", id)) || path.ends_with(format!("paste-cache/{}", id)));
-        // cleanup
-        let _ = std::fs::remove_dir_all(&path);
     }
 }
