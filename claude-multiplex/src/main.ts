@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import { mountTerminal, TerminalHandle } from "./terminal";
+import { tryHandleImagePaste } from "./paste";
 
 interface SpawnArgs {
   cmd: string;
@@ -100,6 +101,23 @@ window.addEventListener("DOMContentLoaded", () => {
       await invoke("pty_write", { sessionId, data: bytes });
     } catch (e) {
       console.warn("pty_write failed:", e);
+    }
+  });
+
+  // Image paste: intercept on the term container (where xterm receives focus events).
+  termContainer.addEventListener("paste", async (ev) => {
+    if (!sessionId) return;
+    const result = await tryHandleImagePaste(ev as ClipboardEvent, sessionId);
+    if (!result) return; // not an image; let xterm handle text paste normally
+    ev.preventDefault();
+    // Inject @<path> + space into the PTY as if the user had typed it.
+    const text = `@${result.path} `;
+    const bytes = Array.from(new TextEncoder().encode(text));
+    try {
+      await invoke("pty_write", { sessionId, data: bytes });
+      termHandle!.term.writeln(`\r\n[paste: ${result.filename} attached as @<path>]`);
+    } catch (e) {
+      console.warn("paste injection failed:", e);
     }
   });
 

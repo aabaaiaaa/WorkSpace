@@ -1,4 +1,5 @@
 mod commands;
+mod paths;
 mod pty;
 
 use commands::AppState;
@@ -12,6 +13,7 @@ pub fn run() {
             commands::pty_write,
             commands::pty_resize,
             commands::pty_kill,
+            commands::cache_pasted_image,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
