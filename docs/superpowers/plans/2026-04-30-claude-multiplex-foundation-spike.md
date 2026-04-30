@@ -462,16 +462,17 @@ mod tests {
     fn spawn_cmd_echo_emits_hello() {
         let (_session, rx) = spawn("cmd.exe", &["/c", "echo hello"], ".", &[], 80, 24)
             .expect("spawn cmd");
+        // Windows ConPTY emits a Device Status Report (`\x1b[6n`) as part of
+        // its startup handshake, which arrives ahead of the child's actual
+        // stdout. Don't break on the first timeout — keep draining until either
+        // we see "hello" or the deadline passes.
         let mut all = Vec::new();
-        // Drain output for up to 3 seconds
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         while std::time::Instant::now() < deadline {
-            match rx.recv_timeout(Duration::from_millis(200)) {
-                Ok(chunk) => all.extend(chunk),
-                Err(_) => {
-                    if !all.is_empty() {
-                        break;
-                    }
+            if let Ok(chunk) = rx.recv_timeout(Duration::from_millis(200)) {
+                all.extend(chunk);
+                if String::from_utf8_lossy(&all).to_lowercase().contains("hello") {
+                    break;
                 }
             }
         }
