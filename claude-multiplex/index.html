@@ -7,6 +7,13 @@
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
+    <div id="bar">
+      <label>cmd <input id="cmd" type="text" value="claude" /></label>
+      <label>args <input id="args" type="text" placeholder="(optional, e.g. --resume &lt;id&gt;)" /></label>
+      <label>cwd <input id="cwd" type="text" placeholder="C:\path\to\repo" /></label>
+      <button id="spawn">Spawn</button>
+      <button id="kill">Kill</button>
+    </div>
     <div id="term"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

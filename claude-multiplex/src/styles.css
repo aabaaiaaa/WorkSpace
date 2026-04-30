@@ -6,8 +6,37 @@ html, body {
   font-family: system-ui, sans-serif;
   overflow: hidden;
 }
+#bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: #2a2a2a;
+  border-bottom: 1px solid #444;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+#bar label {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+#bar input {
+  background: #1a1a1a;
+  color: #d4d4d4;
+  border: 1px solid #444;
+  border-radius: 3px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+#bar input#cmd { width: 80px; }
+#bar input#args { width: 220px; }
+#bar input#cwd { width: 280px; }
+#bar button {
+  background: #0a5; color: #fff; border: 0; border-radius: 3px; padding: 4px 10px; cursor: pointer;
+}
+#bar button#kill { background: #a33; }
 #term {
-  height: 100vh;
+  height: calc(100vh - 44px);
   padding: 8px;
   box-sizing: border-box;
 }
