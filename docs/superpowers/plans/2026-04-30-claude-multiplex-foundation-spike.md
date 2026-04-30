@@ -460,12 +460,18 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn spawn_cmd_echo_emits_hello() {
-        let (_session, rx) = spawn("cmd.exe", &["/c", "echo hello"], ".", &[], 80, 24)
+        let (session, rx) = spawn("cmd.exe", &["/c", "echo hello"], ".", &[], 80, 24)
             .expect("spawn cmd");
-        // Windows ConPTY emits a Device Status Report (`\x1b[6n`) as part of
-        // its startup handshake, which arrives ahead of the child's actual
-        // stdout. Don't break on the first timeout — keep draining until either
-        // we see "hello" or the deadline passes.
+        // ConPTY emits a Device Status Report query (`\x1b[6n`) at startup
+        // and blocks the child until it receives a cursor-position reply.
+        // A real terminal emulator (xterm.js in the app) responds
+        // automatically; in this unit test we synthesize the reply.
+        session
+            .write(b"\x1b[1;1R")
+            .expect("write DSR response");
+        // Drain output until we see "hello" or the deadline passes. Don't
+        // break on a single timeout — the DSR response and the actual
+        // stdout arrive in separate chunks with a small gap between.
         let mut all = Vec::new();
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         while std::time::Instant::now() < deadline {
