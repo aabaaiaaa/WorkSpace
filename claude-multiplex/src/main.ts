@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { mountTerminal, TerminalHandle } from "./terminal";
 
 interface SpawnArgs {
@@ -54,6 +55,50 @@ window.addEventListener("DOMContentLoaded", () => {
   const termContainer = document.getElementById("term");
   if (!termContainer) throw new Error("missing #term");
   termHandle = mountTerminal(termContainer);
+
+  // Ctrl+V / Ctrl+C interception: xterm consumes these keydown events in
+  // WebView2 before the browser paste/copy events fire, so we must handle
+  // them here and route through the Tauri clipboard plugin.
+  termHandle.term.attachCustomKeyEventHandler((event: KeyboardEvent): boolean => {
+    if (event.type !== "keydown") return true;
+    if (!event.ctrlKey || event.shiftKey || event.altKey) return true;
+
+    if (event.key === "v" || event.key === "V") {
+      // Paste: read clipboard text and write to PTY.
+      (async () => {
+        try {
+          const text = await readText();
+          if (text && sessionId) {
+            const bytes = Array.from(new TextEncoder().encode(text));
+            await invoke("pty_write", { sessionId, data: bytes });
+          }
+        } catch (e) {
+          console.warn("clipboard paste failed:", e);
+        }
+      })();
+      return false; // suppress xterm default
+    }
+
+    if (event.key === "c" || event.key === "C") {
+      const term = termHandle!.term;
+      if (term.hasSelection()) {
+        // Copy selection to clipboard.
+        (async () => {
+          try {
+            await writeText(term.getSelection());
+            term.clearSelection();
+          } catch (e) {
+            console.warn("clipboard copy failed:", e);
+          }
+        })();
+        return false; // suppress xterm default (which would send SIGINT)
+      }
+      return true; // no selection → let xterm send \x03 / SIGINT
+    }
+
+    return true;
+  });
+
   termHandle.term.writeln("Claude Multiplex spike");
   termHandle.term.writeln('Use the bar above to spawn a command. Try "claude" with a working directory.');
 
