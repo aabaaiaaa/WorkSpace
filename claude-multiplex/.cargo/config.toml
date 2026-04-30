@@ -1,0 +1,6 @@
+[http]
+# Disable certificate revocation checking. Required when building behind
+# corporate SSL inspection that blocks OCSP/CRL traffic; without this,
+# cargo fails with CRYPT_E_NO_REVOCATION_CHECK on Windows. This is a
+# build-time-only setting and does not affect the resulting binary.
+check-revoke = false
