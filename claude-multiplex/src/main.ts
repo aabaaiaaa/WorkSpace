@@ -21,6 +21,8 @@ async function spawnSession(args: SpawnArgs): Promise<void> {
   if (sessionId) {
     await killSession();
   }
+  termHandle?.term.options && (termHandle.term.options.cursorBlink = true);
+  termHandle?.term.write('\x1b[?25h'); // DECTCEM show cursor
   sessionId = await invoke<string>("spawn_pty", args as unknown as Record<string, unknown>);
 
   unlistenData = await listen<number[]>(`pty:data:${sessionId}`, e => {
@@ -31,6 +33,8 @@ async function spawnSession(args: SpawnArgs): Promise<void> {
   unlistenExit = await listen(`pty:exit:${sessionId}`, () => {
     if (termHandle) {
       termHandle.term.writeln("\r\n[process exited]");
+      termHandle.term.options.cursorBlink = false;
+      termHandle.term.write('\x1b[?25l'); // DECTCEM hide cursor
     }
     sessionId = null;
   });
