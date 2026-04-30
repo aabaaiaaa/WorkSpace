@@ -17,7 +17,7 @@ A desktop app that lets a developer run, monitor, and interact with multiple Cla
 - A repo launcher that discovers git repositories under user-chosen "dev roots" plus a manual-add list.
 - Per-session status (`spawning`, `idle`, `processing`, `attention`, `waiting`, `closed`, `error`) driven by Claude Code hooks.
 - OS toast notifications when a session needs the user's attention.
-- Image paste handler that converts pasted images into temp files and injects `@<path>` into the focused terminal.
+- Keyboard wiring for clipboard interactions (Ctrl+V text paste, Ctrl+C selection copy) so xterm's keydown interception doesn't break standard shortcuts. Image paste itself is handled inside `claude.exe` via Alt+V — see Section 6.
 - Per-session memory display (resident size of `claude.exe`); app-total memory in the top bar.
 - Reattach across app restarts via `claude --resume <session-id>`.
 - First-run onboarding wizard with explicit consent for installing hooks into the user's `%USERPROFILE%\.claude\settings.json`.
@@ -81,7 +81,7 @@ A single Tauri app with a Rust backend and a web-tech frontend running in the em
 - `state_store` — central in-memory state, persisted slices, event emitter for the frontend.
 - `settings_patcher` — install / uninstall / verify hooks in user `settings.json`.
 - `db` — SQLite wrapper.
-- `tauri_cmds` — exposed commands (`spawn_session`, `close_session`, `list_repos`, `set_layout`, `cache_pasted_image`, `pty_write`, etc.).
+- `tauri_cmds` — exposed commands (`spawn_session`, `close_session`, `list_repos`, `set_layout`, `pty_write`, `pty_resize`, `pty_kill`, etc.). No `cache_pasted_image` — image paste is owned by `claude.exe` (see Section 6).
 - `tray` — Windows tray icon, context menu, badge management.
 - `proc_mem` — `GetProcessMemoryInfo` aggregation per session and total.
 
@@ -226,16 +226,24 @@ Spawn is one click — `+` on a repo row creates a session immediately, default 
 
 Multiple sessions in the same repo are allowed and rendered as separate rows (`webapp`, `webapp #2`). Worktrees appear as separate repos because they have separate paths — no special worktree handling.
 
-### Image paste handler
+### Clipboard handling (paste / copy)
 
-Frontend intercepts the `paste` event on the focused terminal pane and inspects `clipboardData.items` for image MIME types. If image:
-1. Backend `cache_pasted_image(session_id, bytes, mime)` writes to `%LOCALAPPDATA%\ClaudeMultiplex\paste-cache\<session-id>\<ts>.<ext>`.
-2. Frontend types `@<path> ` into the PTY exactly as if the user had typed it (Claude's `@` syntax accepts file references, including images, for multimodal input).
-3. A brief inline pill appears above the prompt area: "📎 image-1730284812.png attached" so the user knows what was injected.
+**Day-1 spike finding (2026-04-30, see `docs/superpowers/spike-results/2026-04-30-day-1-spike.md`):** image paste is owned end-to-end by `claude.exe` itself via Alt+V and direct Win32 clipboard reads, with files cached under `%USERPROFILE%\.claude\image-cache\<uuid>\`. The Tauri host stays out of the clipboard path for images entirely.
 
-Cleanup: paste-cache directory is deleted when the session closes; on app start, anything older than 7 days is purged regardless.
+The spike's earlier design — a frontend `paste` listener that called `cache_pasted_image(session_id, bytes, mime)` and injected `@<path>` into the PTY — is dropped. Two reasons:
+- xterm.js intercepts Ctrl+V at the keydown layer in WebView2 before any DOM `paste` event reaches a listener on `#term`, so the handler never fired in testing (`%LOCALAPPDATA%\ClaudeMultiplex\paste-cache\` stayed empty after the spike).
+- Even if the listener fired, replicating Claude's existing Alt+V flow would add a redundant temp file and a confirmation pill that gets immediately repainted by Claude's TUI.
 
-(Same hook can be extended in v1.5 to handle drag-and-drop and oversized text pastes; out of scope for v1.)
+What the app *does* own is keyboard wiring, because the same xterm interception breaks Ctrl+V (text paste) and Ctrl+C (copy) by default. Each session pane installs `term.attachCustomKeyEventHandler`:
+
+- **Ctrl+V (text paste)**: read clipboard via Tauri's `clipboard-manager` plugin (or `navigator.clipboard.readText()`) and write the text to the PTY via `pty_write`.
+- **Ctrl+V (image paste)**: no-op — let Alt+V (Claude's own handler) do the work.
+- **Ctrl+C**: if `term.hasSelection()`, copy the selection to the clipboard and suppress the keystroke; otherwise pass through to xterm so `\x03` (SIGINT) reaches Claude.
+- **Right-click → Paste / Copy**: browser-native context menu, bypasses xterm; left alone.
+
+The `cache_pasted_image` Tauri command, the `paste.ts` helper, and `paths::paste_cache_for` are removed in Plan 2 cleanup; the paste-cache directory is no longer created.
+
+(Drag-and-drop is a v1.5 idea; if added later it routes through Claude's clipboard path or a dedicated drop target, not through `cache_pasted_image`.)
 
 ## 7. Session lifecycle
 
@@ -299,6 +307,8 @@ Default: all preselected. "Decide later" leaves entries in DB so the picker reap
 For each chosen session: `claude --resume <claude_session_id>` in the original `cwd`, with `CLAUDE_MULTIPLEX_SESSION_ID` set to the **same `our_session_id` as before**. The session keeps its identity in the app — same sidebar row, same sticky color — even though it is a fresh PID/PTY underneath. Claude itself loads the transcript and the conversation continues.
 
 The terminal pane shows a small banner: `↻ Resumed session abc12345 — Claude has full conversation context from your prior run.`
+
+**Spike finding (2026-04-30):** `claude --resume` prints the full prior transcript verbatim before re-prompting, and follow-up turns retain context — works as designed. One render quirk: the resumed transcript draws flush against whatever was last in the pane (typically the previous `[process exited]` line). Before re-spawning, the frontend writes a `\r\n` to xterm to insert a blank-line separator. The banner above is then written after Claude's resumed transcript settles.
 
 ### What's preserved vs. lost
 
@@ -453,9 +463,9 @@ sessions(
 
 ## 16. Risks and prior art
 
-- **Prior art reassurance:** xterm.js + ConPTY is the same combination used by VS Code's integrated terminal. Claude Code's full TUI (slash commands, plan mode, `/loop`, `/fast`, `/schedule`, etc.) works there in production daily. Risk of "TUI doesn't render correctly" is low; day-1 spike confirms.
-- **`@<path>` accepting images** must be confirmed in the spike. If it doesn't, the paste handler falls back to copying the path to clipboard and toasting "Path copied — paste into the prompt" as a stopgap, with a v1.5 escalation to a richer integration.
-- **Day-1 spike scope:** Tauri shell + one xterm.js pane + spawn `claude` in ConPTY → manually verify slash menu, plan mode, arrow nav, Esc, Enter, image paste via `@<path>`, and `claude --resume` behavior. Result gates the rest of implementation.
+- **Prior art reassurance:** xterm.js + ConPTY is the same combination used by VS Code's integrated terminal. Claude Code's full TUI (slash commands, plan mode, `/loop`, `/fast`, `/schedule`, etc.) works there in production daily. Day-1 spike confirmed: TUI fidelity, resize, long-session stability all PASS.
+- **Image paste — handed off to Claude.** The day-1 spike (`docs/superpowers/spike-results/2026-04-30-day-1-spike.md`) found that `claude.exe` already handles image paste end-to-end via Alt+V and Win32 clipboard reads. Section 6 was rewritten accordingly; the Tauri host's only paste-related work is wiring Ctrl+V/Ctrl+C through `attachCustomKeyEventHandler` so xterm doesn't swallow them.
+- **Day-1 spike scope (completed 2026-04-30):** Tauri shell + one xterm.js pane + spawn `claude` in ConPTY → manually verify slash menu, plan mode, arrow nav, Esc, Enter, image paste, and `claude --resume` behavior. Result: PARTIAL — image paste validated via Claude's native Alt+V; our paste/copy keyboard wiring deferred to Plan 2. Sufficient to unblock Plans 2–4. See spike-results doc for details.
 - **WebView2 runtime dependency:** bundled by Tauri's MSI installer. Old Win10 builds may need an explicit install.
 - **Hook helper relies on `runtime.json`:** if the file is locked, missing, or stale, the helper no-ops. Acceptable failure mode (sessions still work; just lose status updates).
 
