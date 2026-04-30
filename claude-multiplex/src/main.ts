@@ -20,6 +20,7 @@ let termHandle: TerminalHandle | null = null;
 async function spawnSession(args: SpawnArgs): Promise<void> {
   if (sessionId) {
     await killSession();
+    termHandle?.term.write("\r\n"); // blank-line separator before respawn output
   }
   termHandle?.term.options && (termHandle.term.options.cursorBlink = true);
   termHandle?.term.write('\x1b[?25h'); // DECTCEM show cursor
