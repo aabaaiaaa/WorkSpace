@@ -59,20 +59,14 @@ claude-multiplex/
 **Files:**
 - Create: `claude-multiplex/` (entire scaffold via `npm create`)
 
-- [ ] **Step 1: Create the Tauri project via the official scaffold**
+- [ ] **Step 1: Create the Tauri project via the official scaffold (non-interactive)**
 
 ```bash
 cd "C:/Users/jeastaugh/source/repos/Experiments/WorkSpace"
-npm create tauri-app@latest
+npm create tauri-app@latest -- claude-multiplex -m npm -t vanilla-ts --identifier com.claudemultiplex.app -y
 ```
 
-When prompted, answer:
-- `Project name`: `claude-multiplex`
-- `Identifier`: `com.claudemultiplex.app`
-- `Choose which language to use for your frontend`: `TypeScript / JavaScript`
-- `Choose your package manager`: `npm`
-- `Choose your UI template`: `Vanilla`
-- `Choose your UI flavor`: `TypeScript`
+Expected: a new directory `claude-multiplex/` is created with the standard Tauri 2 vanilla-ts scaffold (frontend in `src/`, Rust in `src-tauri/`).
 
 - [ ] **Step 2: Install frontend dependencies**
 
