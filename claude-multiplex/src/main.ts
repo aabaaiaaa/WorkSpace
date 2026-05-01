@@ -120,9 +120,7 @@ window.addEventListener("DOMContentLoaded", () => {
       ? argsInput.value.trim().split(/\s+/)
       : [];
     const cwd = cwdInput.value.trim();
-    const env: [string, string][] = [
-      ["CLAUDE_MULTIPLEX_SESSION_ID", "spike-session"],
-    ];
+    const env: [string, string][] = [];
     try {
       await spawnSession({
         cmd,

@@ -18,10 +18,13 @@ pub fn spawn_pty(
     rows: u16,
 ) -> Result<String, String> {
     let args_ref: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    let (session, rx) = pty::spawn(&cmd, &args_ref, &cwd, &env, cols, rows)
-        .map_err(|e| format!("spawn failed: {e}"))?;
 
     let session_id = Uuid::new_v4().to_string();
+    let mut env_with_id: Vec<(String, String)> = env.clone();
+    env_with_id.push(("CLAUDE_MULTIPLEX_SESSION_ID".to_string(), session_id.clone()));
+
+    let (session, rx) = pty::spawn(&cmd, &args_ref, &cwd, &env_with_id, cols, rows)
+        .map_err(|e| format!("spawn failed: {e}"))?;
     let event_name = format!("pty:data:{}", session_id);
 
     let app_clone = app.clone();
