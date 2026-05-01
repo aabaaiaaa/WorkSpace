@@ -3,9 +3,16 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Returns %LOCALAPPDATA%\ClaudeMultiplex (creating it if needed).
+///
+/// Prefers the `LOCALAPPDATA` environment variable so tests can override it
+/// with a tempdir without touching the user's real app-data directory.
 pub fn local_app_dir() -> Result<PathBuf> {
-    let base = dirs::data_local_dir()
-        .ok_or_else(|| anyhow!("could not resolve %LOCALAPPDATA%"))?;
+    let base = if let Ok(val) = std::env::var("LOCALAPPDATA") {
+        PathBuf::from(val)
+    } else {
+        dirs::data_local_dir()
+            .ok_or_else(|| anyhow!("could not resolve %LOCALAPPDATA%"))?
+    };
     let path = base.join("ClaudeMultiplex");
     std::fs::create_dir_all(&path)?;
     Ok(path)

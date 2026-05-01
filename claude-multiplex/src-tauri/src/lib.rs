@@ -1,9 +1,9 @@
-mod commands;
-mod hook_server;
-mod paths;
-mod pty;
-mod settings_patcher;
-mod state_store;
+pub mod commands;
+pub mod hook_server;
+pub mod paths;
+pub mod pty;
+pub mod settings_patcher;
+pub mod state_store;
 
 use std::sync::Arc;
 use state_store::Store;
