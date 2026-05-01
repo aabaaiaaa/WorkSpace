@@ -262,6 +262,7 @@ pub enum HookEvent {
     ChildExitNonZero,
 }
 
+#[must_use = "transition() returns the next state; discarding it is a bug"]
 pub fn transition(current: State, event: HookEvent) -> State {
     use HookEvent::*;
     use State::*;
@@ -271,7 +272,9 @@ pub fn transition(current: State, event: HookEvent) -> State {
         (Spawning, SessionStart) => Idle,
         (Idle | Waiting | Attention, UserPromptSubmit) => Processing,
         (Processing, Notification) => Attention,
-        (Attention, PostToolUse | UserPromptSubmit) => Processing,
+        // UserPromptSubmit from Attention is already covered by the arm above; only
+        // PostToolUse needs an Attention-specific arm.
+        (Attention, PostToolUse) => Processing,
         (Processing, Stop) => Waiting,
         _ => {
             tracing::warn!(?current, ?event, "no transition defined; staying put");
@@ -313,11 +316,26 @@ mod tests {
     }
 
     #[test]
-    fn undefined_pair_is_a_noop() {
-        // Notification fired in Idle is undefined; current state must be returned unchanged.
-        assert_eq!(transition(State::Idle, HookEvent::Notification), State::Idle);
-        // Stop fired in Idle is undefined.
-        assert_eq!(transition(State::Idle, HookEvent::Stop), State::Idle);
+    fn all_undefined_non_terminal_pairs_are_noops() {
+        use HookEvent::*;
+        use State::*;
+        let states = [Spawning, Idle, Processing, Waiting, Attention, Closed, Error];
+        let events = [SessionStart, UserPromptSubmit, Notification, PostToolUse, Stop];
+        // SessionEnd and ChildExitNonZero are intentionally excluded — they apply to all
+        // states by spec ("any → Closed", "any → Error") and are exhaustively covered
+        // by `defined_transitions_match_table` plus the `_, SessionEnd` / `_, ChildExitNonZero`
+        // arms in transition().
+        let defined: std::collections::HashSet<(State, HookEvent)> =
+            cases().into_iter().map(|(s, e, _)| (s, e)).collect();
+        for &s in &states {
+            for &e in &events {
+                if defined.contains(&(s, e)) { continue; }
+                assert_eq!(
+                    transition(s, e), s,
+                    "expected ({:?}, {:?}) to no-op", s, e
+                );
+            }
+        }
     }
 }
 ```
