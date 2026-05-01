@@ -40,3 +40,27 @@ html, body {
   padding: 8px;
   box-sizing: border-box;
 }
+.status-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-left: 6px;
+  background: #888;
+}
+.status-dot.status-spawning   { background: #888; }
+.status-dot.status-idle       { background: #3a3; }
+.status-dot.status-processing { background: #36c; animation: pulse 1.2s infinite; }
+.status-dot.status-waiting    { background: #3f3; }
+.status-dot.status-attention  { background: #fa3; animation: pulse 1.2s infinite; }
+.status-dot.status-closed     { background: #888; }
+.status-dot.status-error      { background: #c33; }
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+.hooks-label {
+  font-size: 12px;
+  color: #aaa;
+  margin-left: 6px;
+}

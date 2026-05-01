@@ -15,7 +15,36 @@ interface SpawnArgs {
 let sessionId: string | null = null;
 let unlistenData: UnlistenFn | null = null;
 let unlistenExit: UnlistenFn | null = null;
+let unlistenState: UnlistenFn | null = null;
 let termHandle: TerminalHandle | null = null;
+
+const STATE_CLASSES = [
+  "status-spawning", "status-idle", "status-processing",
+  "status-waiting", "status-attention", "status-closed", "status-error",
+];
+
+function applyState(state: string, claudeSessionId: string | null) {
+  const dot = document.getElementById("status-dot")!;
+  STATE_CLASSES.forEach(c => dot.classList.remove(c));
+  dot.classList.add(`status-${state}`);
+  const titles: Record<string, string> = {
+    spawning: "Starting…", idle: "Idle", processing: "Processing",
+    waiting: "Waiting for prompt", attention: "Needs input",
+    closed: "Closed", error: "Exited with error",
+  };
+  const base = titles[state] ?? state;
+  dot.title = claudeSessionId ? `${base} · ${claudeSessionId}` : base;
+}
+
+async function refreshHooksHealth() {
+  const label = document.getElementById("hooks-label")!;
+  try {
+    const result: string = await invoke("hooks_health");
+    label.textContent = `[hooks: ${result}]`;
+  } catch {
+    label.textContent = `[hooks: ?]`;
+  }
+}
 
 async function spawnSession(args: SpawnArgs): Promise<void> {
   if (sessionId) {
@@ -24,12 +53,18 @@ async function spawnSession(args: SpawnArgs): Promise<void> {
   }
   termHandle?.term.options && (termHandle.term.options.cursorBlink = true);
   termHandle?.term.write('\x1b[?25h'); // DECTCEM show cursor
+  applyState("spawning", null); // immediate visual feedback before invoke resolves
   sessionId = await invoke<string>("spawn_pty", args as unknown as Record<string, unknown>);
 
   unlistenData = await listen<number[]>(`pty:data:${sessionId}`, e => {
     if (!termHandle) return;
     termHandle.term.write(new Uint8Array(e.payload));
   });
+
+  unlistenState = await listen<{ state: string; claude_session_id: string | null }>(
+    `session:state:${sessionId}`,
+    e => applyState(e.payload.state, e.payload.claude_session_id)
+  );
 
   unlistenExit = await listen(`pty:exit:${sessionId}`, () => {
     if (termHandle) {
@@ -50,6 +85,8 @@ async function killSession(): Promise<void> {
   }
   if (unlistenData) { unlistenData(); unlistenData = null; }
   if (unlistenExit) { unlistenExit(); unlistenExit = null; }
+  if (unlistenState) { unlistenState(); unlistenState = null; }
+  applyState("closed", null);
   sessionId = null;
 }
 
@@ -60,6 +97,8 @@ window.addEventListener("DOMContentLoaded", () => {
   const termContainer = document.getElementById("term");
   if (!termContainer) throw new Error("missing #term");
   termHandle = mountTerminal(termContainer);
+  applyState("spawning", null);
+  refreshHooksHealth();
 
   // Ctrl+V / Ctrl+C interception: xterm consumes these keydown events in
   // WebView2 before the browser paste/copy events fire, so we must handle

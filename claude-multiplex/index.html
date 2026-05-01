@@ -11,6 +11,8 @@
       <label>cmd <input id="cmd" type="text" value="claude" /></label>
       <label>args <input id="args" type="text" placeholder="(optional, e.g. --resume &lt;id&gt;)" /></label>
       <label>cwd <input id="cwd" type="text" placeholder="C:\path\to\repo" /></label>
+      <span id="status-dot" class="status-dot status-spawning" title="Idle"></span>
+      <span id="hooks-label" class="hooks-label">[hooks: ?]</span>
       <button id="spawn">Spawn</button>
       <button id="kill">Kill</button>
     </div>
