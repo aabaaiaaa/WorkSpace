@@ -1,4 +1,5 @@
 mod commands;
+mod hook_server;
 mod paths;
 mod pty;
 mod state_store;

@@ -1,0 +1,141 @@
+use crate::paths::{self, RuntimeJson};
+use crate::state_store::{HookEvent, Store, State};
+use anyhow::Result;
+use axum::{
+    extract::State as AxumState,
+    http::{HeaderMap, StatusCode},
+    routing::post,
+    Json, Router,
+};
+use base64::Engine;
+use rand::RngCore;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use std::time::Instant;
+use subtle::ConstantTimeEq;
+
+#[derive(Deserialize, Debug)]
+pub struct HookPayload {
+    pub session_id: String,
+    pub event: String,
+    pub claude_session_id: Option<String>,
+    #[allow(dead_code)]
+    pub transcript_path: Option<String>,
+    #[allow(dead_code)]
+    pub ts: Option<i64>,
+}
+
+#[derive(Serialize, Clone)]
+pub struct StateChange {
+    pub session_id: String,
+    pub state: State,
+    pub claude_session_id: Option<String>,
+}
+
+pub type EmitFn = Arc<dyn Fn(StateChange) + Send + Sync>;
+
+#[derive(Clone)]
+struct ServerState {
+    store: Arc<Store>,
+    token: Arc<String>,
+    emit: EmitFn,
+}
+
+pub struct ServerHandle {
+    pub port: u16,
+    pub token: String,
+}
+
+/// Starts the hook server on a random localhost port. Writes runtime.json and returns a handle.
+pub async fn start(store: Arc<Store>, emit: EmitFn) -> Result<ServerHandle> {
+    let token = generate_token();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+
+    paths::write_runtime_json(&RuntimeJson { port, token: token.clone() })?;
+
+    let server_state = ServerState {
+        store,
+        token: Arc::new(token.clone()),
+        emit,
+    };
+
+    let app = Router::new()
+        .route("/hook", post(handle_hook))
+        .with_state(server_state);
+
+    tokio::spawn(async move {
+        if let Err(e) = axum::serve(listener, app).await {
+            tracing::error!(error = ?e, "hook server crashed");
+        }
+    });
+
+    Ok(ServerHandle { port, token })
+}
+
+fn generate_token() -> String {
+    let mut bytes = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn parse_event(s: &str) -> Option<HookEvent> {
+    Some(match s {
+        "SessionStart" => HookEvent::SessionStart,
+        "UserPromptSubmit" => HookEvent::UserPromptSubmit,
+        "Notification" => HookEvent::Notification,
+        "PostToolUse" => HookEvent::PostToolUse,
+        "Stop" => HookEvent::Stop,
+        "SessionEnd" => HookEvent::SessionEnd,
+        _ => return None,
+    })
+}
+
+async fn handle_hook(
+    AxumState(state): AxumState<ServerState>,
+    headers: HeaderMap,
+    Json(payload): Json<HookPayload>,
+) -> StatusCode {
+    if !valid_token(&headers, &state.token) {
+        tracing::warn!("hook rejected: invalid bearer token");
+        return StatusCode::UNAUTHORIZED;
+    }
+
+    let Some(event) = parse_event(&payload.event) else {
+        tracing::warn!(event = %payload.event, "hook rejected: unknown event");
+        return StatusCode::BAD_REQUEST;
+    };
+
+    let mut sessions = state.store.sessions.lock().expect("store mutex");
+    let Some(record) = sessions.get_mut(&payload.session_id) else {
+        tracing::warn!(session_id = %payload.session_id, "hook for unknown session; dropping");
+        return StatusCode::OK; // 200 so helper doesn't retry / surface to user
+    };
+
+    let new_state = crate::state_store::transition(record.state, event);
+    record.state = new_state;
+    record.last_event_at = Instant::now();
+    if record.claude_session_id.is_none() {
+        if let Some(cs) = payload.claude_session_id.clone() {
+            record.claude_session_id = Some(cs);
+        }
+    }
+
+    let change = StateChange {
+        session_id: payload.session_id.clone(),
+        state: new_state,
+        claude_session_id: record.claude_session_id.clone(),
+    };
+    drop(sessions);
+    (state.emit)(change);
+
+    StatusCode::OK
+}
+
+fn valid_token(headers: &HeaderMap, expected: &str) -> bool {
+    let Some(auth) = headers.get("authorization").and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    let Some(provided) = auth.strip_prefix("Bearer ") else { return false; };
+    provided.as_bytes().ct_eq(expected.as_bytes()).into()
+}

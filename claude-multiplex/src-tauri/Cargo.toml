@@ -29,4 +29,9 @@ anyhow.workspace = true
 uuid = { version = "1", features = ["v4"] }
 dirs = "5"
 tracing.workspace = true
+axum = "0.7"
+tokio = { version = "1", features = ["full"] }
+base64 = "0.22"
+rand = "0.8"
+subtle = "2"
 
