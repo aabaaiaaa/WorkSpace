@@ -1,9 +1,9 @@
 {
   "hooks": {
-    "Stop": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\OldPath\\claude-multiplex-hook Stop" }] }],
-    "UserPromptSubmit": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\OldPath\\claude-multiplex-hook UserPromptSubmit" }] }],
-    "Notification": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\OldPath\\claude-multiplex-hook Notification" }] }],
-    "SessionStart": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\OldPath\\claude-multiplex-hook SessionStart" }] }],
-    "SessionEnd": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\OldPath\\claude-multiplex-hook SessionEnd" }] }]
+    "Stop": [{ "matcher": "", "hooks": [{ "type": "command", "command": "\"C:/OldPath/claude-multiplex-hook\" Stop" }] }],
+    "UserPromptSubmit": [{ "matcher": "", "hooks": [{ "type": "command", "command": "\"C:/OldPath/claude-multiplex-hook\" UserPromptSubmit" }] }],
+    "Notification": [{ "matcher": "", "hooks": [{ "type": "command", "command": "\"C:/OldPath/claude-multiplex-hook\" Notification" }] }],
+    "SessionStart": [{ "matcher": "", "hooks": [{ "type": "command", "command": "\"C:/OldPath/claude-multiplex-hook\" SessionStart" }] }],
+    "SessionEnd": [{ "matcher": "", "hooks": [{ "type": "command", "command": "\"C:/OldPath/claude-multiplex-hook\" SessionEnd" }] }]
   }
 }

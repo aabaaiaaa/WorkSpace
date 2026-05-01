@@ -18,7 +18,15 @@ pub enum HookHealth {
 }
 
 fn expected_command(helper_path: &Path, event: &str) -> String {
-    format!("{} {}", helper_path.display(), event)
+    // Strip Windows extended-length prefix (`\\?\`) and convert backslashes to forward
+    // slashes. Quote the path so spaces are tolerated. This matches the form used by
+    // other tools (e.g., GitKrakenCLI) and survives invocation through bash, cmd, and
+    // PowerShell — claude.exe routes hook commands through bash, which strips
+    // unescaped backslashes as undefined escape sequences.
+    let raw = helper_path.display().to_string();
+    let no_prefix = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+    let forward = no_prefix.replace('\\', "/");
+    format!("\"{}\" {}", forward, event)
 }
 
 fn home_dir() -> Result<PathBuf> {
