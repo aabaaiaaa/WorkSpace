@@ -62,7 +62,10 @@ pub fn transition(current: State, event: HookEvent) -> State {
         // UserPromptSubmit from Attention is already covered by the arm above; only
         // PostToolUse needs an Attention-specific arm.
         (Attention, PostToolUse) => Processing,
-        (Processing, Stop) => Waiting,
+        // Stop fires both on natural turn end (Processing) and after the user
+        // resolves a permission prompt (Attention) — the deny path stops claude
+        // immediately without firing PostToolUse, so we have to handle it here.
+        (Processing | Attention, Stop) => Waiting,
         (Processing, UserInterrupt) => Attention,
         _ => {
             tracing::warn!(?current, ?event, "no transition defined; staying put");
@@ -86,6 +89,7 @@ mod tests {
             (Processing, Notification, Attention),
             (Attention, PostToolUse, Processing),
             (Processing, Stop, Waiting),
+            (Attention, Stop, Waiting),
             (Spawning, SessionEnd, Closed),
             (Idle, SessionEnd, Closed),
             (Processing, SessionEnd, Closed),

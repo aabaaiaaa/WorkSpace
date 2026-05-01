@@ -6,6 +6,7 @@ pub const HOOK_EVENTS: &[&str] = &[
     "Stop",
     "UserPromptSubmit",
     "Notification",
+    "PostToolUse",
     "SessionStart",
     "SessionEnd",
 ];
@@ -82,8 +83,19 @@ pub fn install(settings_path: &Path, helper_path: &Path) -> Result<()> {
 
     for event in HOOK_EVENTS {
         let cmd = expected_command(helper_path, event);
-        let entry = json!([{ "matcher": "", "hooks": [{ "type": "command", "command": cmd }] }]);
-        hooks_obj.insert(event.to_string(), entry);
+        let our_entry = json!({ "matcher": "", "hooks": [{ "type": "command", "command": cmd }] });
+
+        // Get-or-create the per-event array, then filter out any pre-existing
+        // entries of ours (idempotency / drift cleanup) and append fresh.
+        // This preserves entries other tools may have registered against the
+        // same event — a pure replace would silently clobber them.
+        let arr = hooks_obj
+            .entry(event.to_string())
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or_else(|| anyhow!("settings.json /hooks/{event} is not an array"))?;
+        arr.retain(|e| !is_ours(e));
+        arr.push(our_entry);
     }
 
     atomic_write(settings_path, &serde_json::to_string_pretty(&value)?)?;
