@@ -104,13 +104,21 @@ fn helper_exe_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     if resource.exists() {
         return Ok(resource);
     }
-    // Dev fallback: workspace target/debug.
+    // Dev fallback: workspace target/debug. Layout assumption: CARGO_MANIFEST_DIR is
+    // claude-multiplex/src-tauri so .. lands on the workspace root.
     let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".to_string());
-    Ok(Path::new(&manifest)
+    let dev = Path::new(&manifest)
         .join("..")
         .join("target")
         .join("debug")
-        .join("claude-multiplex-hook.exe"))
+        .join("claude-multiplex-hook.exe");
+    if dev.exists() {
+        return Ok(dev);
+    }
+    Err(format!(
+        "hook helper binary not found at {} — run `cargo build --bin claude-multiplex-hook` first",
+        dev.display()
+    ))
 }
 
 #[tauri::command]
@@ -131,6 +139,7 @@ pub fn verify_hooks(app: tauri::AppHandle) -> Result<String, String> {
     let s = settings_path()?;
     let h = helper_exe_path(&app)?;
     let result = settings_patcher::verify(&s, &h).map_err(|e| format!("verify: {e}"))?;
+    // TODO(plan-3): surface `Drifted { details }` so the consent UI can show what drifted.
     Ok(match result {
         HookHealth::Healthy => "healthy".into(),
         HookHealth::Missing => "missing".into(),
