@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["src-tauri"]
+members = ["src-tauri", "hook-helper"]
 
 [workspace.package]
 edition = "2021"
