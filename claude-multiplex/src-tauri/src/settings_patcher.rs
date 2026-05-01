@@ -152,7 +152,7 @@ fn is_ours(entry: &Value) -> bool {
     hooks.iter().any(|h| {
         h.get("command")
             .and_then(|c| c.as_str())
-            .map(|s| s.contains("claude-multiplex-hook") || s.contains("OldHelper.exe") || s.contains("helper.exe"))
+            .map(|s| s.contains("claude-multiplex-hook"))
             .unwrap_or(false)
     })
 }
@@ -194,7 +194,7 @@ mod tests {
         (dir, dest)
     }
 
-    fn helper_path() -> PathBuf { PathBuf::from("C:\\helper.exe") }
+    fn helper_path() -> PathBuf { PathBuf::from("C:\\Tools\\claude-multiplex-hook") }
 
     #[test]
     fn empty_install_uninstall_round_trip() {

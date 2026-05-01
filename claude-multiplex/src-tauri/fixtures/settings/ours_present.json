@@ -1,9 +1,9 @@
 {
   "hooks": {
-    "Stop": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\helper.exe Stop" }] }],
-    "UserPromptSubmit": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\helper.exe UserPromptSubmit" }] }],
-    "Notification": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\helper.exe Notification" }] }],
-    "SessionStart": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\helper.exe SessionStart" }] }],
-    "SessionEnd": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\helper.exe SessionEnd" }] }]
+    "Stop": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\Tools\\claude-multiplex-hook Stop" }] }],
+    "UserPromptSubmit": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\Tools\\claude-multiplex-hook UserPromptSubmit" }] }],
+    "Notification": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\Tools\\claude-multiplex-hook Notification" }] }],
+    "SessionStart": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\Tools\\claude-multiplex-hook SessionStart" }] }],
+    "SessionEnd": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\Tools\\claude-multiplex-hook SessionEnd" }] }]
   }
 }
