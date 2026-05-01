@@ -146,11 +146,13 @@ window.addEventListener("DOMContentLoaded", () => {
   termHandle.term.attachCustomKeyEventHandler((event: KeyboardEvent): boolean => {
     if (event.type !== "keydown") return true;
 
-    // Esc on Processing: claude may have just interrupted a tool call but won't
-    // fire a Stop hook until the user actually replies. Dispatch a UserInterrupt
-    // event through the state machine so the dot stays a pure projection of state.
+    // Esc on Processing or Attention: claude won't fire a Stop hook in either
+    // case (Processing → tool interrupted, awaiting direction; Attention → user
+    // dismissed a permission prompt without letting claude acknowledge).
+    // Dispatch UserInterrupt through the state machine so the dot stays a pure
+    // projection of state.
     if (event.key === "Escape" && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-      if (sessionId && lastState === "processing") {
+      if (sessionId && (lastState === "processing" || lastState === "attention")) {
         invoke("mark_interrupt", { sessionId }).catch(e =>
           console.warn("mark_interrupt failed:", e)
         );

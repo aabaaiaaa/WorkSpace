@@ -67,6 +67,11 @@ pub fn transition(current: State, event: HookEvent) -> State {
         // immediately without firing PostToolUse, so we have to handle it here.
         (Processing | Attention, Stop) => Waiting,
         (Processing, UserInterrupt) => Attention,
+        // Esc while in Attention (e.g., dismissing a permission prompt without
+        // letting claude generate an acknowledgment) doesn't fire any hook from
+        // claude, so the frontend dispatches UserInterrupt to take us out of
+        // the stuck-on-amber state.
+        (Attention, UserInterrupt) => Waiting,
         _ => {
             tracing::warn!(?current, ?event, "no transition defined; staying put");
             current
@@ -97,6 +102,7 @@ mod tests {
             (Idle, ChildExitNonZero, Error),
             (Processing, ChildExitNonZero, Error),
             (Processing, UserInterrupt, Attention),
+            (Attention, UserInterrupt, Waiting),
         ]
     }
 
