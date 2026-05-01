@@ -1,5 +1,6 @@
 use crate::pty;
 use crate::state_store::{SessionRecord, State, Store};
+use std::sync::Arc;
 use std::thread;
 use std::time::Instant;
 use tauri::{AppHandle, Emitter};
@@ -8,7 +9,7 @@ use uuid::Uuid;
 #[tauri::command]
 pub fn spawn_pty(
     app: AppHandle,
-    state: tauri::State<'_, Store>,
+    state: tauri::State<'_, Arc<Store>>,
     cmd: String,
     args: Vec<String>,
     cwd: String,
@@ -50,7 +51,7 @@ pub fn spawn_pty(
 }
 
 #[tauri::command]
-pub fn pty_write(state: tauri::State<'_, Store>, session_id: String, data: Vec<u8>) -> Result<(), String> {
+pub fn pty_write(state: tauri::State<'_, Arc<Store>>, session_id: String, data: Vec<u8>) -> Result<(), String> {
     let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
     let record = sessions
         .get(&session_id)
@@ -60,7 +61,7 @@ pub fn pty_write(state: tauri::State<'_, Store>, session_id: String, data: Vec<u
 
 #[tauri::command]
 pub fn pty_resize(
-    state: tauri::State<'_, Store>,
+    state: tauri::State<'_, Arc<Store>>,
     session_id: String,
     cols: u16,
     rows: u16,
@@ -73,7 +74,7 @@ pub fn pty_resize(
 }
 
 #[tauri::command]
-pub fn pty_kill(state: tauri::State<'_, Store>, session_id: String) -> Result<(), String> {
+pub fn pty_kill(state: tauri::State<'_, Arc<Store>>, session_id: String) -> Result<(), String> {
     let mut sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
     let record = sessions
         .remove(&session_id)
