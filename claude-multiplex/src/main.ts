@@ -52,9 +52,16 @@ async function spawnSession(args: SpawnArgs): Promise<void> {
     await killSession();
     termHandle?.term.write("\r\n"); // blank-line separator before respawn output
   }
+  // Detach stale state listener from the previous session (if any). We keep it
+  // alive across killSession so it can receive the SessionEnd event; now we're
+  // about to start fresh.
+  if (unlistenState) { unlistenState(); unlistenState = null; }
+
   termHandle?.term.options && (termHandle.term.options.cursorBlink = true);
   termHandle?.term.write('\x1b[?25h'); // DECTCEM show cursor
-  applyState("spawning", null); // immediate visual feedback before invoke resolves
+  // No manual applyState — the dot is a pure projection of the state_store.
+  // It will update when SessionStart fires (or stay at the previous session's
+  // closed/error state during the brief window before).
   sessionId = await invoke<string>("spawn_pty", args as unknown as Record<string, unknown>);
 
   unlistenData = await listen<number[]>(`pty:data:${sessionId}`, e => {
@@ -88,10 +95,12 @@ async function killSession(): Promise<void> {
   } catch (e) {
     console.warn("kill failed (process may have already exited):", e);
   }
+  // pty_kill itself dispatches SessionEnd through the state machine and emits
+  // the resulting state change. We detach unlistenData/unlistenExit here, but
+  // keep unlistenState alive so the SessionEnd → Closed event still updates the
+  // dot. unlistenState is detached at the start of the next spawnSession.
   if (unlistenData) { unlistenData(); unlistenData = null; }
   if (unlistenExit) { unlistenExit(); unlistenExit = null; }
-  if (unlistenState) { unlistenState(); unlistenState = null; }
-  applyState("closed", null);
   sessionId = null;
 }
 
@@ -114,7 +123,8 @@ window.addEventListener("DOMContentLoaded", () => {
   const termContainer = document.getElementById("term");
   if (!termContainer) throw new Error("missing #term");
   termHandle = mountTerminal(termContainer);
-  applyState("spawning", null);
+  // The dot's initial visual is set by the HTML's `class="status-dot status-spawning"`.
+  // From here on, only state_store events drive the color.
   refreshHooksHealth();
 
   // Click the hooks label to re-check status (useful after manual settings.json edits).

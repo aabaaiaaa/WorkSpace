@@ -80,10 +80,35 @@ pub fn pty_resize(
 }
 
 #[tauri::command]
-pub fn pty_kill(state: tauri::State<'_, Arc<Store>>, session_id: String) -> Result<(), String> {
+pub fn pty_kill(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<Store>>,
+    session_id: String,
+) -> Result<(), String> {
+    // Dispatch SessionEnd through the state machine first, so the dot updates to
+    // Closed via the same listener path as every other transition.
     let mut sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
-    let record = sessions
-        .remove(&session_id)
+    {
+        let Some(record) = sessions.get_mut(&session_id) else {
+            return Err(format!("unknown session_id: {session_id}"));
+        };
+        let new_state = state_store::transition(record.state, HookEvent::SessionEnd);
+        record.state = new_state;
+        record.last_event_at = Instant::now();
+
+        let change = StateChange {
+            session_id: session_id.clone(),
+            state: new_state,
+            claude_session_id: record.claude_session_id.clone(),
+        };
+        let event_name = format!("session:state:{}", session_id);
+        if let Err(e) = app.emit(&event_name, &change) {
+            tracing::warn!(error = ?e, event = %event_name, "emit failed");
+        }
+    }
+
+    // Now remove the record and kill the child.
+    let record = sessions.remove(&session_id)
         .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
     record.pty.kill().map_err(|e| format!("kill failed: {e}"))?;
     Ok(())
