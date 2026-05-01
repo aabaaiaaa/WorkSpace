@@ -42,6 +42,11 @@ pub enum HookEvent {
     Stop,
     SessionEnd,
     ChildExitNonZero,
+    /// Frontend-driven: user pressed Esc to interrupt while Claude was processing
+    /// (typically a tool call). Claude itself does not fire a Stop hook in this
+    /// scenario until the user submits a follow-up prompt, so the frontend
+    /// dispatches this event directly via the `mark_interrupt` Tauri command.
+    UserInterrupt,
 }
 
 #[must_use = "transition() returns the next state; discarding it is a bug"]
@@ -58,6 +63,7 @@ pub fn transition(current: State, event: HookEvent) -> State {
         // PostToolUse needs an Attention-specific arm.
         (Attention, PostToolUse) => Processing,
         (Processing, Stop) => Waiting,
+        (Processing, UserInterrupt) => Attention,
         _ => {
             tracing::warn!(?current, ?event, "no transition defined; staying put");
             current
@@ -86,6 +92,7 @@ mod tests {
             (Closed, SessionEnd, Closed),
             (Idle, ChildExitNonZero, Error),
             (Processing, ChildExitNonZero, Error),
+            (Processing, UserInterrupt, Attention),
         ]
     }
 
@@ -102,7 +109,7 @@ mod tests {
         use HookEvent::*;
         use State::*;
         let states = [Spawning, Idle, Processing, Waiting, Attention, Closed, Error];
-        let events = [SessionStart, UserPromptSubmit, Notification, PostToolUse, Stop];
+        let events = [SessionStart, UserPromptSubmit, Notification, PostToolUse, Stop, UserInterrupt];
         // SessionEnd and ChildExitNonZero are intentionally excluded — they apply to all
         // states by spec ("any → Closed", "any → Error") and are exhaustively covered
         // by `defined_transitions_match_table` plus the `_, SessionEnd` / `_, ChildExitNonZero`

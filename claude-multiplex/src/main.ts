@@ -17,7 +17,7 @@ let unlistenData: UnlistenFn | null = null;
 let unlistenExit: UnlistenFn | null = null;
 let unlistenState: UnlistenFn | null = null;
 let termHandle: TerminalHandle | null = null;
-let lastClaudeSessionId: string | null = null;
+let lastState: string = "spawning";
 
 const STATE_CLASSES = [
   "status-spawning", "status-idle", "status-processing",
@@ -66,7 +66,7 @@ async function spawnSession(args: SpawnArgs): Promise<void> {
     `session:state:${sessionId}`,
     e => {
       console.log("[session:state]", e.payload);
-      lastClaudeSessionId = e.payload.claude_session_id;
+      lastState = e.payload.state;
       applyState(e.payload.state, e.payload.claude_session_id);
     }
   );
@@ -137,12 +137,13 @@ window.addEventListener("DOMContentLoaded", () => {
     if (event.type !== "keydown") return true;
 
     // Esc on Processing: claude may have just interrupted a tool call but won't
-    // fire a Stop hook until the user actually replies. Reflect that immediately
-    // in the dot (visual only — backend state syncs on the next real hook event).
+    // fire a Stop hook until the user actually replies. Dispatch a UserInterrupt
+    // event through the state machine so the dot stays a pure projection of state.
     if (event.key === "Escape" && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-      const dot = document.getElementById("status-dot");
-      if (dot?.classList.contains("status-processing")) {
-        applyState("attention", lastClaudeSessionId);
+      if (sessionId && lastState === "processing") {
+        invoke("mark_interrupt", { sessionId }).catch(e =>
+          console.warn("mark_interrupt failed:", e)
+        );
       }
       return true; // let xterm forward Esc to the PTY as normal
     }

@@ -23,6 +23,7 @@ pub fn run() {
             commands::uninstall_hooks,
             commands::verify_hooks,
             commands::hooks_health,
+            commands::mark_interrupt,
         ])
         .setup(|app| {
             let app_handle = app.handle().clone();

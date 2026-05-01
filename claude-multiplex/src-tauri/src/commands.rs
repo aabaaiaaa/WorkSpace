@@ -1,6 +1,7 @@
+use crate::hook_server::StateChange;
 use crate::pty;
 use crate::settings_patcher::{self, HookHealth};
-use crate::state_store::{SessionRecord, State, Store};
+use crate::state_store::{self, HookEvent, SessionRecord, State, Store};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
@@ -150,4 +151,36 @@ pub fn verify_hooks(app: tauri::AppHandle) -> Result<String, String> {
 #[tauri::command]
 pub fn hooks_health(app: tauri::AppHandle) -> Result<String, String> {
     verify_hooks(app)
+}
+
+/// Frontend-driven event: user pressed Esc to interrupt while Claude was
+/// processing. Routes through the same state-machine + emit path as the hook
+/// server so the dot is always a pure projection of the state_store.
+#[tauri::command]
+pub fn mark_interrupt(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<Store>>,
+    session_id: String,
+) -> Result<(), String> {
+    let mut sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
+    let Some(record) = sessions.get_mut(&session_id) else {
+        return Err(format!("unknown session_id: {session_id}"));
+    };
+
+    let new_state = state_store::transition(record.state, HookEvent::UserInterrupt);
+    record.state = new_state;
+    record.last_event_at = Instant::now();
+
+    let change = StateChange {
+        session_id: session_id.clone(),
+        state: new_state,
+        claude_session_id: record.claude_session_id.clone(),
+    };
+    drop(sessions);
+
+    let event_name = format!("session:state:{}", session_id);
+    if let Err(e) = app.emit(&event_name, &change) {
+        tracing::warn!(error = ?e, event = %event_name, "emit failed");
+    }
+    Ok(())
 }
