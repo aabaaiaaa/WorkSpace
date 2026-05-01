@@ -4,7 +4,7 @@ use std::env;
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[derive(Deserialize)]
 struct RuntimeJson {
@@ -42,8 +42,12 @@ fn run() -> Result<()> {
         .nth(1)
         .ok_or_else(|| anyhow!("missing event argument"))?;
 
-    let our_session_id = env::var("CLAUDE_MULTIPLEX_SESSION_ID")
-        .context("CLAUDE_MULTIPLEX_SESSION_ID not set; not a managed session")?;
+    // Silently no-op when invoked outside a managed session. Claude launched directly
+    // by the user (not via our app) won't have CLAUDE_MULTIPLEX_SESSION_ID set; we must
+    // not emit anything to stderr in that case.
+    let Ok(our_session_id) = env::var("CLAUDE_MULTIPLEX_SESSION_ID") else {
+        return Ok(());
+    };
 
     let runtime_path = runtime_json_path()?;
     let runtime: RuntimeJson = {
@@ -67,8 +71,15 @@ fn run() -> Result<()> {
         ts: SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i128).unwrap_or(0),
     };
 
+    // Bound the helper's runtime so a stuck server can never hang Claude's hook subprocess.
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_millis(500))
+        .timeout(Duration::from_secs(2))
+        .build();
+
     let url = format!("http://127.0.0.1:{}/hook", runtime.port);
-    let _ = ureq::post(&url)
+    let _ = agent
+        .post(&url)
         .set("Authorization", &format!("Bearer {}", runtime.token))
         .send_json(serde_json::to_value(&payload)?);
 
