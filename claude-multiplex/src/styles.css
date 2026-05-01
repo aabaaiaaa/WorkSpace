@@ -28,9 +28,12 @@ html, body {
   padding: 3px 6px;
   font-size: 12px;
 }
-#bar input#cmd { width: 80px; }
-#bar input#args { width: 220px; }
-#bar input#cwd { width: 280px; }
+#bar input#cmd { width: 80px; flex: 0 0 auto; }
+#bar input#args { width: 220px; flex: 0 0 auto; }
+#bar input#cwd { flex: 1 1 280px; min-width: 200px; }
+#bar label:has(input#cwd) { flex: 1 1 auto; min-width: 0; }
+#bar button { flex: 0 0 auto; }
+.status-dot, .hooks-label { flex: 0 0 auto; }
 #bar button {
   background: #0a5; color: #fff; border: 0; border-radius: 3px; padding: 4px 10px; cursor: pointer;
 }

@@ -93,12 +93,32 @@ async function killSession(): Promise<void> {
 function getCols(): number { return termHandle?.term.cols ?? 80; }
 function getRows(): number { return termHandle?.term.rows ?? 24; }
 
+// Devtools helpers exposed on window so users can install/uninstall hooks and
+// see the [hooks: ...] label update immediately without a page reload.
+(window as unknown as Record<string, unknown>).refreshHooksHealth = refreshHooksHealth;
+(window as unknown as Record<string, unknown>).installHooks = async () => {
+  await invoke("install_hooks");
+  await refreshHooksHealth();
+};
+(window as unknown as Record<string, unknown>).uninstallHooks = async () => {
+  await invoke("uninstall_hooks");
+  await refreshHooksHealth();
+};
+
 window.addEventListener("DOMContentLoaded", () => {
   const termContainer = document.getElementById("term");
   if (!termContainer) throw new Error("missing #term");
   termHandle = mountTerminal(termContainer);
   applyState("spawning", null);
   refreshHooksHealth();
+
+  // Click the hooks label to re-check status (useful after manual settings.json edits).
+  const hooksLabel = document.getElementById("hooks-label");
+  if (hooksLabel) {
+    hooksLabel.style.cursor = "pointer";
+    hooksLabel.title = "Click to re-check";
+    hooksLabel.addEventListener("click", () => { refreshHooksHealth(); });
+  }
 
   // Ctrl+V / Ctrl+C interception: xterm consumes these keydown events in
   // WebView2 before the browser paste/copy events fire, so we must handle
