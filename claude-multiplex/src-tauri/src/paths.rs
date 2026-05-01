@@ -11,7 +11,7 @@ pub fn local_app_dir() -> Result<PathBuf> {
     Ok(path)
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct RuntimeJson {
     pub port: u16,
     pub token: String,

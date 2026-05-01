@@ -378,7 +378,7 @@ Append to `claude-multiplex/src-tauri/src/paths.rs`:
 ```rust
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct RuntimeJson {
     pub port: u16,
     pub token: String,
