@@ -1,0 +1,216 @@
+use crate::hook_server::StateChange;
+use crate::pty;
+use crate::settings_patcher::{self, HookHealth};
+use crate::state_store::{self, HookEvent, SessionRecord, State, Store};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread;
+use std::time::Instant;
+use tauri::{AppHandle, Emitter, Manager};
+use uuid::Uuid;
+
+#[tauri::command]
+pub fn spawn_pty(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<Store>>,
+    cmd: String,
+    args: Vec<String>,
+    cwd: String,
+    env: Vec<(String, String)>,
+    cols: u16,
+    rows: u16,
+) -> Result<String, String> {
+    let args_ref: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+
+    let session_id = Uuid::new_v4().to_string();
+    let mut env_with_id: Vec<(String, String)> = env.clone();
+    env_with_id.push(("CLAUDE_MULTIPLEX_SESSION_ID".to_string(), session_id.clone()));
+
+    let (session, rx) = pty::spawn(&cmd, &args_ref, &cwd, &env_with_id, cols, rows)
+        .map_err(|e| format!("spawn failed: {e}"))?;
+    let event_name = format!("pty:data:{}", session_id);
+
+    let app_clone = app.clone();
+    let event_name_clone = event_name.clone();
+    thread::spawn(move || {
+        while let Ok(chunk) = rx.recv() {
+            let _ = app_clone.emit(&event_name_clone, &chunk);
+        }
+        let _ = app_clone.emit(
+            &format!("pty:exit:{}", event_name_clone.split(':').last().unwrap_or("")),
+            (),
+        );
+    });
+
+    state
+        .sessions
+        .lock()
+        .map_err(|e| format!("lock failed: {e}"))?
+        .insert(session_id.clone(), SessionRecord {
+            state: State::Spawning,
+            last_event_at: Instant::now(),
+            claude_session_id: None,
+            pty: session,
+        });
+
+    Ok(session_id)
+}
+
+#[tauri::command]
+pub fn pty_write(state: tauri::State<'_, Arc<Store>>, session_id: String, data: Vec<u8>) -> Result<(), String> {
+    let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
+    let record = sessions
+        .get(&session_id)
+        .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
+    record.pty.write(&data).map_err(|e| format!("write failed: {e}"))
+}
+
+#[tauri::command]
+pub fn pty_resize(
+    state: tauri::State<'_, Arc<Store>>,
+    session_id: String,
+    cols: u16,
+    rows: u16,
+) -> Result<(), String> {
+    let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
+    let record = sessions
+        .get(&session_id)
+        .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
+    record.pty.resize(cols, rows).map_err(|e| format!("resize failed: {e}"))
+}
+
+#[tauri::command]
+pub fn pty_kill(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<Store>>,
+    session_id: String,
+) -> Result<(), String> {
+    // Dispatch SessionEnd through the state machine first, so the dot updates to
+    // Closed via the same listener path as every other transition.
+    let mut sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
+    {
+        let Some(record) = sessions.get_mut(&session_id) else {
+            return Err(format!("unknown session_id: {session_id}"));
+        };
+        let new_state = state_store::transition(record.state, HookEvent::SessionEnd);
+        record.state = new_state;
+        record.last_event_at = Instant::now();
+
+        let change = StateChange {
+            session_id: session_id.clone(),
+            state: new_state,
+            claude_session_id: record.claude_session_id.clone(),
+        };
+        let event_name = format!("session:state:{}", session_id);
+        if let Err(e) = app.emit(&event_name, &change) {
+            tracing::warn!(error = ?e, event = %event_name, "emit failed");
+        }
+    }
+
+    // Now remove the record and kill the child.
+    let record = sessions.remove(&session_id)
+        .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
+    record.pty.kill().map_err(|e| format!("kill failed: {e}"))?;
+    Ok(())
+}
+
+fn settings_path() -> Result<PathBuf, String> {
+    let home = std::env::var("USERPROFILE").map_err(|_| "USERPROFILE not set".to_string())?;
+    Ok(Path::new(&home).join(".claude").join("settings.json"))
+}
+
+fn helper_exe_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    // In dev, the workspace target dir holds the binary; in prod, Tauri sidecar resolution returns it.
+    // For Plan 2, fall back to a workspace-relative debug path when the resource path doesn't exist.
+    let resource = app
+        .path()
+        .resource_dir()
+        .map_err(|e| format!("resource_dir: {e}"))?
+        .join("claude-multiplex-hook.exe");
+    if resource.exists() {
+        return Ok(resource);
+    }
+    // Dev fallback: workspace target/debug. Layout assumption: CARGO_MANIFEST_DIR is
+    // claude-multiplex/src-tauri so .. lands on the workspace root.
+    let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".to_string());
+    let dev = Path::new(&manifest)
+        .join("..")
+        .join("target")
+        .join("debug")
+        .join("claude-multiplex-hook.exe");
+    if dev.exists() {
+        return Ok(dev);
+    }
+    Err(format!(
+        "hook helper binary not found at {} — run `cargo build --bin claude-multiplex-hook` first",
+        dev.display()
+    ))
+}
+
+#[tauri::command]
+pub fn install_hooks(app: tauri::AppHandle) -> Result<(), String> {
+    let s = settings_path()?;
+    let h = helper_exe_path(&app)?;
+    settings_patcher::install(&s, &h).map_err(|e| format!("install: {e}"))
+}
+
+#[tauri::command]
+pub fn uninstall_hooks() -> Result<(), String> {
+    let s = settings_path()?;
+    settings_patcher::uninstall(&s).map_err(|e| format!("uninstall: {e}"))
+}
+
+#[tauri::command]
+pub fn verify_hooks(app: tauri::AppHandle) -> Result<String, String> {
+    let s = settings_path()?;
+    let h = helper_exe_path(&app)?;
+    let result = settings_patcher::verify(&s, &h).map_err(|e| format!("verify: {e}"))?;
+    // TODO(plan-3): surface `Drifted { details }` so the consent UI can show what drifted.
+    Ok(match result {
+        HookHealth::Healthy => "healthy".into(),
+        HookHealth::Missing => "missing".into(),
+        HookHealth::Drifted { .. } => "drifted".into(),
+    })
+}
+
+#[tauri::command]
+pub fn hooks_health(app: tauri::AppHandle) -> Result<String, String> {
+    verify_hooks(app)
+}
+
+/// Frontend-driven event: user pressed Esc to interrupt while Claude was
+/// processing. Routes through the same state-machine + emit path as the hook
+/// server so the dot is always a pure projection of the state_store.
+#[tauri::command]
+pub fn mark_interrupt(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<Store>>,
+    session_id: String,
+) -> Result<(), String> {
+    eprintln!("[mark_interrupt] session={}", session_id);
+
+    let mut sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
+    let Some(record) = sessions.get_mut(&session_id) else {
+        eprintln!("[mark_interrupt]   dropped: unknown session_id");
+        return Err(format!("unknown session_id: {session_id}"));
+    };
+
+    let prev_state = record.state;
+    let new_state = state_store::transition(record.state, HookEvent::UserInterrupt);
+    record.state = new_state;
+    record.last_event_at = Instant::now();
+    eprintln!("[mark_interrupt]   {:?} + UserInterrupt -> {:?}", prev_state, new_state);
+
+    let change = StateChange {
+        session_id: session_id.clone(),
+        state: new_state,
+        claude_session_id: record.claude_session_id.clone(),
+    };
+    drop(sessions);
+
+    let event_name = format!("session:state:{}", session_id);
+    if let Err(e) = app.emit(&event_name, &change) {
+        tracing::warn!(error = ?e, event = %event_name, "emit failed");
+    }
+    Ok(())
+}

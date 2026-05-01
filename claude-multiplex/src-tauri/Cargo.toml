@@ -1,0 +1,40 @@
+[package]
+name = "claude-multiplex"
+version = "0.1.0"
+description = "A Tauri App"
+authors = ["you"]
+edition.workspace = true
+rust-version.workspace = true
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "claude_multiplex_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-clipboard-manager = "2"
+serde.workspace = true
+serde_json.workspace = true
+portable-pty = "0.9"
+anyhow.workspace = true
+uuid = { version = "1", features = ["v4"] }
+dirs = "5"
+tracing.workspace = true
+axum = "0.7"
+tokio = { version = "1", features = ["full"] }
+base64 = "0.22"
+rand = "0.8"
+subtle = "2"
+
+[dev-dependencies]
+tempfile = "3"
+

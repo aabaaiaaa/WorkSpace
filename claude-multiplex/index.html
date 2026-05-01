@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Claude Multiplex</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="bar">
+      <label>cmd <input id="cmd" type="text" value="claude" /></label>
+      <label>args <input id="args" type="text" placeholder="(optional, e.g. --resume &lt;id&gt;)" /></label>
+      <label>cwd <input id="cwd" type="text" placeholder="C:\path\to\repo" /></label>
+      <span id="status-dot" class="status-dot status-spawning" title="Idle"></span>
+      <span id="hooks-label" class="hooks-label">[hooks: ?]</span>
+      <button id="spawn">Spawn</button>
+      <button id="kill">Kill</button>
+    </div>
+    <div id="term"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

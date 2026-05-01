@@ -59,20 +59,14 @@ claude-multiplex/
 **Files:**
 - Create: `claude-multiplex/` (entire scaffold via `npm create`)
 
-- [ ] **Step 1: Create the Tauri project via the official scaffold**
+- [ ] **Step 1: Create the Tauri project via the official scaffold (non-interactive)**
 
 ```bash
 cd "C:/Users/jeastaugh/source/repos/Experiments/WorkSpace"
-npm create tauri-app@latest
+npm create tauri-app@latest -- claude-multiplex -m npm -t vanilla-ts --identifier com.claudemultiplex.app -y
 ```
 
-When prompted, answer:
-- `Project name`: `claude-multiplex`
-- `Identifier`: `com.claudemultiplex.app`
-- `Choose which language to use for your frontend`: `TypeScript / JavaScript`
-- `Choose your package manager`: `npm`
-- `Choose your UI template`: `Vanilla`
-- `Choose your UI flavor`: `TypeScript`
+Expected: a new directory `claude-multiplex/` is created with the standard Tauri 2 vanilla-ts scaffold (frontend in `src/`, Rust in `src-tauri/`).
 
 - [ ] **Step 2: Install frontend dependencies**
 
@@ -95,15 +89,33 @@ Expected output includes:
 - `tauri-cli` version `2.x`
 - No red errors. (If WebView2 is missing, the message will say so — install Microsoft Edge WebView2 Runtime and re-run.)
 
-- [ ] **Step 4: Run dev mode to confirm the default app launches**
+- [ ] **Step 4: Add a project-local cargo config**
 
-```bash
-npm run tauri dev
+Create `claude-multiplex/.cargo/config.toml` with:
+
+```toml
+[http]
+# Disable certificate revocation checking. Required when building behind
+# corporate SSL inspection that blocks OCSP/CRL traffic; without this,
+# cargo fails with CRYPT_E_NO_REVOCATION_CHECK on Windows. This is a
+# build-time-only setting and does not affect the resulting binary.
+check-revoke = false
 ```
 
-Expected: a Tauri window opens showing the default "Welcome to Tauri" sample page with a greet input. Close the window (or Ctrl+C in terminal) once verified.
+This is harmless on networks where revocation checking would have worked, and necessary on enterprise-managed Windows machines with SSL inspection. Skipping this step typically causes `cargo check`/`cargo build` to fail when fetching crates from `crates.io`.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 5: Verify the Rust side compiles**
+
+**IMPORTANT — do NOT run `npm run tauri dev`.** That opens an interactive window and will hang in non-interactive shells. Verify the build with `cargo check` instead:
+
+```bash
+cd claude-multiplex
+cargo check --manifest-path src-tauri/Cargo.toml
+```
+
+Expected: completes with no errors. (Compile warnings are fine; errors are not.) First run will fetch and compile all transitive Tauri dependencies and may take 2–3 minutes. Subsequent runs are seconds.
+
+- [ ] **Step 6: Commit**
 
 ```bash
 cd "C:/Users/jeastaugh/source/repos/Experiments/WorkSpace"
@@ -448,18 +460,25 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn spawn_cmd_echo_emits_hello() {
-        let (_session, rx) = spawn("cmd.exe", &["/c", "echo hello"], ".", &[], 80, 24)
+        let (session, rx) = spawn("cmd.exe", &["/c", "echo hello"], ".", &[], 80, 24)
             .expect("spawn cmd");
+        // ConPTY emits a Device Status Report query (`\x1b[6n`) at startup
+        // and blocks the child until it receives a cursor-position reply.
+        // A real terminal emulator (xterm.js in the app) responds
+        // automatically; in this unit test we synthesize the reply.
+        session
+            .write(b"\x1b[1;1R")
+            .expect("write DSR response");
+        // Drain output until we see "hello" or the deadline passes. Don't
+        // break on a single timeout — the DSR response and the actual
+        // stdout arrive in separate chunks with a small gap between.
         let mut all = Vec::new();
-        // Drain output for up to 3 seconds
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         while std::time::Instant::now() < deadline {
-            match rx.recv_timeout(Duration::from_millis(200)) {
-                Ok(chunk) => all.extend(chunk),
-                Err(_) => {
-                    if !all.is_empty() {
-                        break;
-                    }
+            if let Ok(chunk) = rx.recv_timeout(Duration::from_millis(200)) {
+                all.extend(chunk);
+                if String::from_utf8_lossy(&all).to_lowercase().contains("hello") {
+                    break;
                 }
             }
         }

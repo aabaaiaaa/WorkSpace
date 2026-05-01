@@ -1,0 +1,7 @@
+{
+  "hooks": {
+    "PreCompact": [
+      { "matcher": "", "hooks": [{ "type": "command", "command": "some-other-tool" }] }
+    ]
+  }
+}

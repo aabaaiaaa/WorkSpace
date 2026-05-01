@@ -1,0 +1,10 @@
+{
+  "hooks": {
+    "Stop": [{ "matcher": "", "hooks": [{ "type": "command", "command": "\"C:/Tools/claude-multiplex-hook\" Stop" }] }],
+    "UserPromptSubmit": [{ "matcher": "", "hooks": [{ "type": "command", "command": "\"C:/Tools/claude-multiplex-hook\" UserPromptSubmit" }] }],
+    "Notification": [{ "matcher": "", "hooks": [{ "type": "command", "command": "\"C:/Tools/claude-multiplex-hook\" Notification" }] }],
+    "PostToolUse": [{ "matcher": "", "hooks": [{ "type": "command", "command": "\"C:/Tools/claude-multiplex-hook\" PostToolUse" }] }],
+    "SessionStart": [{ "matcher": "", "hooks": [{ "type": "command", "command": "\"C:/Tools/claude-multiplex-hook\" SessionStart" }] }],
+    "SessionEnd": [{ "matcher": "", "hooks": [{ "type": "command", "command": "\"C:/Tools/claude-multiplex-hook\" SessionEnd" }] }]
+  }
+}

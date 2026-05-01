@@ -1,0 +1,139 @@
+use crate::pty::PtySession;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::Instant;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    Spawning,
+    Idle,
+    Processing,
+    Waiting,
+    Attention,
+    Closed,
+    Error,
+}
+
+pub struct SessionRecord {
+    pub state: State,
+    pub last_event_at: Instant,
+    pub claude_session_id: Option<String>,
+    pub pty: PtySession,
+}
+
+#[derive(Default)]
+pub struct Store {
+    pub sessions: Mutex<HashMap<String, SessionRecord>>,
+}
+
+impl Store {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum HookEvent {
+    SessionStart,
+    UserPromptSubmit,
+    Notification,
+    PostToolUse,
+    Stop,
+    SessionEnd,
+    ChildExitNonZero,
+    /// Frontend-driven: user pressed Esc to interrupt while Claude was processing
+    /// (typically a tool call). Claude itself does not fire a Stop hook in this
+    /// scenario until the user submits a follow-up prompt, so the frontend
+    /// dispatches this event directly via the `mark_interrupt` Tauri command.
+    UserInterrupt,
+}
+
+#[must_use = "transition() returns the next state; discarding it is a bug"]
+pub fn transition(current: State, event: HookEvent) -> State {
+    use HookEvent::*;
+    use State::*;
+    match (current, event) {
+        (_, SessionEnd) => Closed,
+        (_, ChildExitNonZero) => Error,
+        (Spawning, SessionStart) => Idle,
+        (Idle | Waiting | Attention, UserPromptSubmit) => Processing,
+        (Processing, Notification) => Attention,
+        // UserPromptSubmit from Attention is already covered by the arm above; only
+        // PostToolUse needs an Attention-specific arm.
+        (Attention, PostToolUse) => Processing,
+        // Stop fires both on natural turn end (Processing) and after the user
+        // resolves a permission prompt (Attention) — the deny path stops claude
+        // immediately without firing PostToolUse, so we have to handle it here.
+        (Processing | Attention, Stop) => Waiting,
+        (Processing, UserInterrupt) => Attention,
+        // Esc while in Attention (e.g., dismissing a permission prompt without
+        // letting claude generate an acknowledgment) doesn't fire any hook from
+        // claude, so the frontend dispatches UserInterrupt to take us out of
+        // the stuck-on-amber state.
+        (Attention, UserInterrupt) => Waiting,
+        _ => {
+            tracing::warn!(?current, ?event, "no transition defined; staying put");
+            current
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cases() -> Vec<(State, HookEvent, State)> {
+        use HookEvent::*;
+        use State::*;
+        vec![
+            (Spawning, SessionStart, Idle),
+            (Idle, UserPromptSubmit, Processing),
+            (Waiting, UserPromptSubmit, Processing),
+            (Attention, UserPromptSubmit, Processing),
+            (Processing, Notification, Attention),
+            (Attention, PostToolUse, Processing),
+            (Processing, Stop, Waiting),
+            (Attention, Stop, Waiting),
+            (Spawning, SessionEnd, Closed),
+            (Idle, SessionEnd, Closed),
+            (Processing, SessionEnd, Closed),
+            (Closed, SessionEnd, Closed),
+            (Idle, ChildExitNonZero, Error),
+            (Processing, ChildExitNonZero, Error),
+            (Processing, UserInterrupt, Attention),
+            (Attention, UserInterrupt, Waiting),
+        ]
+    }
+
+    #[test]
+    fn defined_transitions_match_table() {
+        for (from, event, expected_to) in cases() {
+            let actual = transition(from, event);
+            assert_eq!(actual, expected_to, "transition({:?}, {:?}) -> {:?}, expected {:?}", from, event, actual, expected_to);
+        }
+    }
+
+    #[test]
+    fn all_undefined_non_terminal_pairs_are_noops() {
+        use HookEvent::*;
+        use State::*;
+        let states = [Spawning, Idle, Processing, Waiting, Attention, Closed, Error];
+        let events = [SessionStart, UserPromptSubmit, Notification, PostToolUse, Stop, UserInterrupt];
+        // SessionEnd and ChildExitNonZero are intentionally excluded — they apply to all
+        // states by spec ("any → Closed", "any → Error") and are exhaustively covered
+        // by `defined_transitions_match_table` plus the `_, SessionEnd` / `_, ChildExitNonZero`
+        // arms in transition().
+        let defined: std::collections::HashSet<(State, HookEvent)> =
+            cases().into_iter().map(|(s, e, _)| (s, e)).collect();
+        for &s in &states {
+            for &e in &events {
+                if defined.contains(&(s, e)) { continue; }
+                assert_eq!(
+                    transition(s, e), s,
+                    "expected ({:?}, {:?}) to no-op", s, e
+                );
+            }
+        }
+    }
+}

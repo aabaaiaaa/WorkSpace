@@ -1,0 +1,63 @@
+use anyhow::{anyhow, Result};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+/// Returns %LOCALAPPDATA%\ClaudeMultiplex (creating it if needed).
+///
+/// Prefers the `LOCALAPPDATA` environment variable so tests can override it
+/// with a tempdir without touching the user's real app-data directory.
+pub fn local_app_dir() -> Result<PathBuf> {
+    let base = if let Ok(val) = std::env::var("LOCALAPPDATA") {
+        PathBuf::from(val)
+    } else {
+        dirs::data_local_dir()
+            .ok_or_else(|| anyhow!("could not resolve %LOCALAPPDATA%"))?
+    };
+    let path = base.join("ClaudeMultiplex");
+    std::fs::create_dir_all(&path)?;
+    Ok(path)
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct RuntimeJson {
+    pub port: u16,
+    pub token: String,
+}
+
+pub fn runtime_json_path() -> Result<PathBuf> {
+    Ok(local_app_dir()?.join("runtime.json"))
+}
+
+pub fn write_runtime_json(rt: &RuntimeJson) -> Result<()> {
+    let path = runtime_json_path()?;
+    let json = serde_json::to_string(rt)?;
+    std::fs::write(&path, json)?;
+    Ok(())
+}
+
+pub fn read_runtime_json() -> Result<RuntimeJson> {
+    let path = runtime_json_path()?;
+    let bytes = std::fs::read(&path)?;
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_app_dir_creates_directory() {
+        let path = local_app_dir().expect("resolves");
+        assert!(path.is_dir(), "expected directory: {}", path.display());
+        assert!(path.ends_with("ClaudeMultiplex"));
+    }
+
+    #[test]
+    fn runtime_json_round_trips() {
+        let rt = RuntimeJson { port: 51234, token: "abc123".into() };
+        write_runtime_json(&rt).expect("write");
+        let read = read_runtime_json().expect("read");
+        assert_eq!(read.port, 51234);
+        assert_eq!(read.token, "abc123");
+    }
+}
