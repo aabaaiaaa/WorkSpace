@@ -19,6 +19,10 @@ pub fn run() {
             commands::pty_write,
             commands::pty_resize,
             commands::pty_kill,
+            commands::install_hooks,
+            commands::uninstall_hooks,
+            commands::verify_hooks,
+            commands::hooks_health,
         ])
         .setup(|app| {
             let app_handle = app.handle().clone();

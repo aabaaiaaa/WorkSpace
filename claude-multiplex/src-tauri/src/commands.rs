@@ -1,9 +1,11 @@
 use crate::pty;
+use crate::settings_patcher::{self, HookHealth};
 use crate::state_store::{SessionRecord, State, Store};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 use std::time::Instant;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
 
 #[tauri::command]
@@ -84,4 +86,59 @@ pub fn pty_kill(state: tauri::State<'_, Arc<Store>>, session_id: String) -> Resu
         .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
     record.pty.kill().map_err(|e| format!("kill failed: {e}"))?;
     Ok(())
+}
+
+fn settings_path() -> Result<PathBuf, String> {
+    let home = std::env::var("USERPROFILE").map_err(|_| "USERPROFILE not set".to_string())?;
+    Ok(Path::new(&home).join(".claude").join("settings.json"))
+}
+
+fn helper_exe_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    // In dev, the workspace target dir holds the binary; in prod, Tauri sidecar resolution returns it.
+    // For Plan 2, fall back to a workspace-relative debug path when the resource path doesn't exist.
+    let resource = app
+        .path()
+        .resource_dir()
+        .map_err(|e| format!("resource_dir: {e}"))?
+        .join("claude-multiplex-hook.exe");
+    if resource.exists() {
+        return Ok(resource);
+    }
+    // Dev fallback: workspace target/debug.
+    let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".to_string());
+    Ok(Path::new(&manifest)
+        .join("..")
+        .join("target")
+        .join("debug")
+        .join("claude-multiplex-hook.exe"))
+}
+
+#[tauri::command]
+pub fn install_hooks(app: tauri::AppHandle) -> Result<(), String> {
+    let s = settings_path()?;
+    let h = helper_exe_path(&app)?;
+    settings_patcher::install(&s, &h).map_err(|e| format!("install: {e}"))
+}
+
+#[tauri::command]
+pub fn uninstall_hooks() -> Result<(), String> {
+    let s = settings_path()?;
+    settings_patcher::uninstall(&s).map_err(|e| format!("uninstall: {e}"))
+}
+
+#[tauri::command]
+pub fn verify_hooks(app: tauri::AppHandle) -> Result<String, String> {
+    let s = settings_path()?;
+    let h = helper_exe_path(&app)?;
+    let result = settings_patcher::verify(&s, &h).map_err(|e| format!("verify: {e}"))?;
+    Ok(match result {
+        HookHealth::Healthy => "healthy".into(),
+        HookHealth::Missing => "missing".into(),
+        HookHealth::Drifted { .. } => "drifted".into(),
+    })
+}
+
+#[tauri::command]
+pub fn hooks_health(app: tauri::AppHandle) -> Result<String, String> {
+    verify_hooks(app)
 }
