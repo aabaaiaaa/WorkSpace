@@ -930,28 +930,28 @@ The five hooks we install: `Stop`, `UserPromptSubmit`, `Notification`, `SessionS
 }
 ```
 
-`ours_present.json` (use a placeholder helper path that the patcher will match exactly):
+`ours_present.json` (commands contain `claude-multiplex-hook` so `is_ours` recognizes them; the test's `helper_path()` matches this exact path):
 ```json
 {
   "hooks": {
-    "Stop": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\helper.exe Stop" }] }],
-    "UserPromptSubmit": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\helper.exe UserPromptSubmit" }] }],
-    "Notification": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\helper.exe Notification" }] }],
-    "SessionStart": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\helper.exe SessionStart" }] }],
-    "SessionEnd": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\helper.exe SessionEnd" }] }]
+    "Stop": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\Tools\\claude-multiplex-hook Stop" }] }],
+    "UserPromptSubmit": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\Tools\\claude-multiplex-hook UserPromptSubmit" }] }],
+    "Notification": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\Tools\\claude-multiplex-hook Notification" }] }],
+    "SessionStart": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\Tools\\claude-multiplex-hook SessionStart" }] }],
+    "SessionEnd": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\Tools\\claude-multiplex-hook SessionEnd" }] }]
   }
 }
 ```
 
-`ours_drifted.json` (same as `ours_present.json` but with `OldHelper.exe` instead of `helper.exe`):
+`ours_drifted.json` (same `claude-multiplex-hook` binary name so `is_ours` recognizes it as ours, but at a different path so `matches_command` fails the exact-match check → Drifted):
 ```json
 {
   "hooks": {
-    "Stop": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\OldHelper.exe Stop" }] }],
-    "UserPromptSubmit": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\OldHelper.exe UserPromptSubmit" }] }],
-    "Notification": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\OldHelper.exe Notification" }] }],
-    "SessionStart": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\OldHelper.exe SessionStart" }] }],
-    "SessionEnd": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\OldHelper.exe SessionEnd" }] }]
+    "Stop": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\OldPath\\claude-multiplex-hook Stop" }] }],
+    "UserPromptSubmit": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\OldPath\\claude-multiplex-hook UserPromptSubmit" }] }],
+    "Notification": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\OldPath\\claude-multiplex-hook Notification" }] }],
+    "SessionStart": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\OldPath\\claude-multiplex-hook SessionStart" }] }],
+    "SessionEnd": [{ "matcher": "", "hooks": [{ "type": "command", "command": "C:\\OldPath\\claude-multiplex-hook SessionEnd" }] }]
   }
 }
 ```
@@ -1119,7 +1119,7 @@ fn is_ours(entry: &Value) -> bool {
     hooks.iter().any(|h| {
         h.get("command")
             .and_then(|c| c.as_str())
-            .map(|s| s.contains("claude-multiplex-hook") || s.contains("OldHelper.exe") || s.contains("helper.exe"))
+            .map(|s| s.contains("claude-multiplex-hook"))
             .unwrap_or(false)
     })
 }
@@ -1159,7 +1159,7 @@ mod tests {
         (dir, dest)
     }
 
-    fn helper_path() -> PathBuf { PathBuf::from("C:\\helper.exe") }
+    fn helper_path() -> PathBuf { PathBuf::from("C:\\Tools\\claude-multiplex-hook") }
 
     #[test]
     fn empty_install_uninstall_round_trip() {
@@ -1231,7 +1231,7 @@ mod tests {
 }
 ```
 
-Note: The `is_ours` helper recognises both our current command (`claude-multiplex-hook`) and the placeholder paths used in the fixtures (`helper.exe`, `OldHelper.exe`). In production, real `settings.json` will reference `claude-multiplex-hook` so the recognition works on real files; the fixture aliases are tolerated for testability.
+Note: `is_ours` matches *only* commands containing `claude-multiplex-hook` so it cannot accidentally identify unrelated user hooks as ours during uninstall. Fixtures use `claude-multiplex-hook` in their command paths (the drift fixture lives at `C:\OldPath\claude-multiplex-hook` while production lives at the real install path) so the same matcher works in tests and production.
 
 - [ ] **Step 3: Add `tempfile` to dev deps**
 
