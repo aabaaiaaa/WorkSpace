@@ -120,6 +120,11 @@ window.addEventListener("DOMContentLoaded", () => {
     hooksLabel.addEventListener("click", () => { refreshHooksHealth(); });
   }
 
+  // Re-check hooks when the window regains focus (e.g., user ran install_hooks
+  // in another tool, edited settings.json by hand, or used the raw invoke
+  // instead of installHooks() which auto-refreshes).
+  window.addEventListener("focus", () => { refreshHooksHealth(); });
+
   // Ctrl+V / Ctrl+C interception: xterm consumes these keydown events in
   // WebView2 before the browser paste/copy events fire, so we must handle
   // them here and route through the Tauri clipboard plugin.
