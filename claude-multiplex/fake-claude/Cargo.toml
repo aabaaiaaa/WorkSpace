@@ -1,0 +1,11 @@
+[package]
+name = "fake-claude"
+version = "0.1.0"
+edition.workspace = true
+
+[[bin]]
+name = "fake-claude"
+path = "src/main.rs"
+
+[dependencies]
+serde_json.workspace = true
