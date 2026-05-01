@@ -2,6 +2,7 @@ mod commands;
 mod hook_server;
 mod paths;
 mod pty;
+mod settings_patcher;
 mod state_store;
 
 use std::sync::Arc;
