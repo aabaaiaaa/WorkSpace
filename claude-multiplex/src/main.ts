@@ -63,7 +63,10 @@ async function spawnSession(args: SpawnArgs): Promise<void> {
 
   unlistenState = await listen<{ state: string; claude_session_id: string | null }>(
     `session:state:${sessionId}`,
-    e => applyState(e.payload.state, e.payload.claude_session_id)
+    e => {
+      console.log("[session:state]", e.payload);
+      applyState(e.payload.state, e.payload.claude_session_id);
+    }
   );
 
   unlistenExit = await listen(`pty:exit:${sessionId}`, () => {

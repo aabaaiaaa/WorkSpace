@@ -101,18 +101,27 @@ async fn handle_hook(
         return StatusCode::UNAUTHORIZED;
     }
 
+    // Log every incoming hook to stderr (visible in `npm run tauri dev` console).
+    // This is debug instrumentation for Plan 2; replace with proper tracing in Plan 3.
+    eprintln!(
+        "[hook] event={} session={} claude_session={:?}",
+        payload.event, payload.session_id, payload.claude_session_id
+    );
+
     let Some(event) = parse_event(&payload.event) else {
-        tracing::warn!(event = %payload.event, "hook rejected: unknown event");
+        eprintln!("[hook]   rejected: unknown event {}", payload.event);
         return StatusCode::BAD_REQUEST;
     };
 
     let mut sessions = state.store.sessions.lock().expect("store mutex");
     let Some(record) = sessions.get_mut(&payload.session_id) else {
-        tracing::warn!(session_id = %payload.session_id, "hook for unknown session; dropping");
+        eprintln!("[hook]   dropped: unknown session_id");
         return StatusCode::OK; // 200 so helper doesn't retry / surface to user
     };
 
+    let prev_state = record.state;
     let new_state = crate::state_store::transition(record.state, event);
+    eprintln!("[hook]   {:?} + {:?} -> {:?}", prev_state, event, new_state);
     record.state = new_state;
     record.last_event_at = Instant::now();
     if record.claude_session_id.is_none() {
