@@ -1,26 +1,14 @@
-use crate::pty::{self, PtySession};
-use std::collections::HashMap;
-use std::sync::Mutex;
+use crate::pty;
+use crate::state_store::{SessionRecord, State, Store};
 use std::thread;
-use tauri::{AppHandle, Emitter, State};
+use std::time::Instant;
+use tauri::{AppHandle, Emitter};
 use uuid::Uuid;
-
-pub struct AppState {
-    pub sessions: Mutex<HashMap<String, PtySession>>,
-}
-
-impl Default for AppState {
-    fn default() -> Self {
-        Self {
-            sessions: Mutex::new(HashMap::new()),
-        }
-    }
-}
 
 #[tauri::command]
 pub fn spawn_pty(
     app: AppHandle,
-    state: State<'_, AppState>,
+    state: tauri::State<'_, Store>,
     cmd: String,
     args: Vec<String>,
     cwd: String,
@@ -51,40 +39,45 @@ pub fn spawn_pty(
         .sessions
         .lock()
         .map_err(|e| format!("lock failed: {e}"))?
-        .insert(session_id.clone(), session);
+        .insert(session_id.clone(), SessionRecord {
+            state: State::Spawning,
+            last_event_at: Instant::now(),
+            claude_session_id: None,
+            pty: session,
+        });
 
     Ok(session_id)
 }
 
 #[tauri::command]
-pub fn pty_write(state: State<'_, AppState>, session_id: String, data: Vec<u8>) -> Result<(), String> {
+pub fn pty_write(state: tauri::State<'_, Store>, session_id: String, data: Vec<u8>) -> Result<(), String> {
     let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
-    let session = sessions
+    let record = sessions
         .get(&session_id)
         .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
-    session.write(&data).map_err(|e| format!("write failed: {e}"))
+    record.pty.write(&data).map_err(|e| format!("write failed: {e}"))
 }
 
 #[tauri::command]
 pub fn pty_resize(
-    state: State<'_, AppState>,
+    state: tauri::State<'_, Store>,
     session_id: String,
     cols: u16,
     rows: u16,
 ) -> Result<(), String> {
     let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
-    let session = sessions
+    let record = sessions
         .get(&session_id)
         .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
-    session.resize(cols, rows).map_err(|e| format!("resize failed: {e}"))
+    record.pty.resize(cols, rows).map_err(|e| format!("resize failed: {e}"))
 }
 
 #[tauri::command]
-pub fn pty_kill(state: State<'_, AppState>, session_id: String) -> Result<(), String> {
+pub fn pty_kill(state: tauri::State<'_, Store>, session_id: String) -> Result<(), String> {
     let mut sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
-    let session = sessions
+    let record = sessions
         .remove(&session_id)
         .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
-    session.kill().map_err(|e| format!("kill failed: {e}"))?;
+    record.pty.kill().map_err(|e| format!("kill failed: {e}"))?;
     Ok(())
 }
