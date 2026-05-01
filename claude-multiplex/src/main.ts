@@ -152,10 +152,14 @@ window.addEventListener("DOMContentLoaded", () => {
     // Dispatch UserInterrupt through the state machine so the dot stays a pure
     // projection of state.
     if (event.key === "Escape" && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      console.log("[esc] sessionId=", sessionId, "lastState=", lastState);
       if (sessionId && (lastState === "processing" || lastState === "attention")) {
-        invoke("mark_interrupt", { sessionId }).catch(e =>
-          console.warn("mark_interrupt failed:", e)
-        );
+        console.log("[esc] dispatching mark_interrupt");
+        invoke("mark_interrupt", { sessionId })
+          .then(() => console.log("[esc] mark_interrupt ok"))
+          .catch(e => console.warn("[esc] mark_interrupt failed:", e));
+      } else {
+        console.log("[esc] not dispatching (state not processing/attention)");
       }
       return true; // let xterm forward Esc to the PTY as normal
     }

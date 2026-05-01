@@ -187,14 +187,19 @@ pub fn mark_interrupt(
     state: tauri::State<'_, Arc<Store>>,
     session_id: String,
 ) -> Result<(), String> {
+    eprintln!("[mark_interrupt] session={}", session_id);
+
     let mut sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
     let Some(record) = sessions.get_mut(&session_id) else {
+        eprintln!("[mark_interrupt]   dropped: unknown session_id");
         return Err(format!("unknown session_id: {session_id}"));
     };
 
+    let prev_state = record.state;
     let new_state = state_store::transition(record.state, HookEvent::UserInterrupt);
     record.state = new_state;
     record.last_event_at = Instant::now();
+    eprintln!("[mark_interrupt]   {:?} + UserInterrupt -> {:?}", prev_state, new_state);
 
     let change = StateChange {
         session_id: session_id.clone(),
