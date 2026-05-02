@@ -1,7 +1,9 @@
 use crate::hook_server::StateChange;
+use crate::lifecycle::{self, RemovedEmit};
 use crate::pty;
 use crate::settings_patcher::{self, HookHealth};
 use crate::state_store::{self, HookEvent, SessionRecord, State, Store};
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
@@ -12,6 +14,7 @@ use uuid::Uuid;
 pub fn spawn_pty(
     app: AppHandle,
     state: tauri::State<'_, Arc<Store>>,
+    removed_emit: tauri::State<'_, RemovedEmit>,
     cmd: String,
     args: Vec<String>,
     cwd: String,
@@ -27,19 +30,6 @@ pub fn spawn_pty(
 
     let (session, rx) = pty::spawn(&cmd, &args_ref, &cwd, &env_with_id, cols, rows)
         .map_err(|e| format!("spawn failed: {e}"))?;
-    let event_name = format!("pty:data:{}", session_id);
-
-    let app_clone = app.clone();
-    let event_name_clone = event_name.clone();
-    thread::spawn(move || {
-        while let Ok(chunk) = rx.recv() {
-            let _ = app_clone.emit(&event_name_clone, &chunk);
-        }
-        let _ = app_clone.emit(
-            &format!("pty:exit:{}", event_name_clone.split(':').last().unwrap_or("")),
-            (),
-        );
-    });
 
     state
         .sessions
@@ -51,6 +41,80 @@ pub fn spawn_pty(
             claude_session_id: None,
             pty: session,
         });
+
+    // session:added — frontend creates a SessionEntry for this session.
+    let info = SessionInfo {
+        session_id: session_id.clone(),
+        name: cwd_basename(&cwd),
+        state: State::Spawning,
+        claude_session_id: None,
+        last_event_at_ms: state_store::now_ms(),
+    };
+    if let Err(e) = app.emit("session:added", &info) {
+        tracing::warn!(error = ?e, session_id = %session_id, "session:added emit failed");
+    }
+
+    let app_clone = app.clone();
+    let session_id_for_thread = session_id.clone();
+    let store_for_thread: Arc<Store> = state.inner().clone();
+    let removed_emit_for_thread: RemovedEmit = removed_emit.inner().clone();
+    let pty_data_topic = format!("pty:data:{}", session_id_for_thread);
+    let pty_exit_topic = format!("pty:exit:{}", session_id_for_thread);
+
+    thread::spawn(move || {
+        // 1. Pump bytes from the PTY's mpsc channel into the per-session pty:data topic.
+        while let Ok(chunk) = rx.recv() {
+            let _ = app_clone.emit(&pty_data_topic, &chunk);
+        }
+
+        // 2. Reader closed (PTY EOF). Emit the existing pty:exit signal first.
+        let _ = app_clone.emit(&pty_exit_topic, ());
+
+        // 3. Capture the child's exit code so we can decide between SessionEnd
+        //    (clean exit, code 0) and ChildExitNonZero (crash / external kill).
+        let exit_code = {
+            let sessions = match store_for_thread.sessions.lock() {
+                Ok(s) => s,
+                Err(_) => return, // mutex poisoned; nothing more we can do
+            };
+            sessions
+                .get(&session_id_for_thread)
+                .and_then(|record| record.pty.wait_exit_code())
+        };
+        let event = match exit_code {
+            Some(0) => HookEvent::SessionEnd,
+            _ => HookEvent::ChildExitNonZero,
+        };
+
+        // 4. Dispatch through the state machine, emit session:state:<id>,
+        //    then schedule the 3-second removal.
+        {
+            let mut sessions = match store_for_thread.sessions.lock() {
+                Ok(s) => s,
+                Err(_) => return,
+            };
+            if let Some(record) = sessions.get_mut(&session_id_for_thread) {
+                let new_state = state_store::transition(record.state, event);
+                record.state = new_state;
+                record.last_event_at_ms = state_store::now_ms();
+
+                let change = StateChange {
+                    session_id: session_id_for_thread.clone(),
+                    state: new_state,
+                    claude_session_id: record.claude_session_id.clone(),
+                };
+                let event_name = format!("session:state:{}", session_id_for_thread);
+                let _ = app_clone.emit(&event_name, &change);
+            }
+            // Lock drops here.
+        }
+
+        lifecycle::schedule_removal(
+            store_for_thread,
+            removed_emit_for_thread,
+            session_id_for_thread,
+        );
+    });
 
     Ok(session_id)
 }
@@ -212,4 +276,24 @@ pub fn mark_interrupt(
         tracing::warn!(error = ?e, event = %event_name, "emit failed");
     }
     Ok(())
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct SessionInfo {
+    pub session_id: String,
+    pub name: String,
+    pub state: State,
+    pub claude_session_id: Option<String>,
+    pub last_event_at_ms: i64,
+}
+
+fn cwd_basename(cwd: &str) -> String {
+    if cwd.is_empty() {
+        return "(no cwd)".into();
+    }
+    std::path::Path::new(cwd)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| cwd.to_string())
 }
