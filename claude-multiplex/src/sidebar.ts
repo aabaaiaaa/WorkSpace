@@ -29,7 +29,9 @@ export function renderSidebar(): void {
       row.classList.add("active");
     }
     if (session.lastState === "closed" || session.lastState === "error") {
-      row.classList.add("fading");
+      // Add `.fading` on the next animation frame so the CSS opacity transition
+      // sees the change (1 → 0) rather than starting at 0 with no animation.
+      requestAnimationFrame(() => row.classList.add("fading"));
     }
     row.addEventListener("click", () => {
       setActiveSession(session.sessionId);
