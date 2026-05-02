@@ -9,7 +9,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn helper_exe() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -53,7 +53,7 @@ async fn full_pipeline_transitions_match() {
             session_id.clone(),
             SessionRecord {
                 state: State::Spawning,
-                last_event_at: Instant::now(),
+                last_event_at_ms: claude_multiplex_lib::state_store::now_ms(),
                 claude_session_id: None,
                 pty: pty_session,
             },

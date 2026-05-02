@@ -5,7 +5,6 @@ use crate::state_store::{self, HookEvent, SessionRecord, State, Store};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
-use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
 
@@ -48,7 +47,7 @@ pub fn spawn_pty(
         .map_err(|e| format!("lock failed: {e}"))?
         .insert(session_id.clone(), SessionRecord {
             state: State::Spawning,
-            last_event_at: Instant::now(),
+            last_event_at_ms: state_store::now_ms(),
             claude_session_id: None,
             pty: session,
         });
@@ -94,7 +93,7 @@ pub fn pty_kill(
         };
         let new_state = state_store::transition(record.state, HookEvent::SessionEnd);
         record.state = new_state;
-        record.last_event_at = Instant::now();
+        record.last_event_at_ms = state_store::now_ms();
 
         let change = StateChange {
             session_id: session_id.clone(),
@@ -198,7 +197,7 @@ pub fn mark_interrupt(
     let prev_state = record.state;
     let new_state = state_store::transition(record.state, HookEvent::UserInterrupt);
     record.state = new_state;
-    record.last_event_at = Instant::now();
+    record.last_event_at_ms = state_store::now_ms();
     eprintln!("[mark_interrupt]   {:?} + UserInterrupt -> {:?}", prev_state, new_state);
 
     let change = StateChange {

@@ -1,7 +1,15 @@
 use crate::pty::PtySession;
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::time::Instant;
+
+/// Wall-clock Unix milliseconds. Used everywhere we need a serializable timestamp
+/// (sidebar's "12s ago", session:added/state event payloads, list_sessions output).
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -17,7 +25,7 @@ pub enum State {
 
 pub struct SessionRecord {
     pub state: State,
-    pub last_event_at: Instant,
+    pub last_event_at_ms: i64,
     pub claude_session_id: Option<String>,
     pub pty: PtySession,
 }

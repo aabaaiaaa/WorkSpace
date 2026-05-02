@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod hook_server;
+pub mod lifecycle;
 pub mod paths;
 pub mod pty;
 pub mod settings_patcher;
@@ -37,6 +38,15 @@ pub fn run() {
                     tracing::warn!(error = ?e, event = %event_name, "emit failed");
                 }
             });
+
+            let removed_emit_handle = app_handle.clone();
+            let removed_emit: lifecycle::RemovedEmit = Arc::new(move |session_id: &str| {
+                let payload = serde_json::json!({ "session_id": session_id });
+                if let Err(e) = removed_emit_handle.emit("session:removed", &payload) {
+                    tracing::warn!(error = ?e, session_id = %session_id, "session:removed emit failed");
+                }
+            });
+            app.manage(removed_emit);
 
             tauri::async_runtime::spawn(async move {
                 match hook_server::start(store_arc, emit).await {

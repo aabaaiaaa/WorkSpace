@@ -11,7 +11,6 @@ use base64::Engine;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use std::time::Instant;
 use subtle::ConstantTimeEq;
 
 #[derive(Deserialize, Debug)]
@@ -123,7 +122,7 @@ async fn handle_hook(
     let new_state = crate::state_store::transition(record.state, event);
     eprintln!("[hook]   {:?} + {:?} -> {:?}", prev_state, event, new_state);
     record.state = new_state;
-    record.last_event_at = Instant::now();
+    record.last_event_at_ms = crate::state_store::now_ms();
     if record.claude_session_id.is_none() {
         if let Some(cs) = payload.claude_session_id.clone() {
             record.claude_session_id = Some(cs);
