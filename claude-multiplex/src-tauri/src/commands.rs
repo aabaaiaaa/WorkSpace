@@ -31,13 +31,18 @@ pub fn spawn_pty(
     let (session, rx) = pty::spawn(&cmd, &args_ref, &cwd, &env_with_id, cols, rows)
         .map_err(|e| format!("spawn failed: {e}"))?;
 
+    // Single timestamp shared between the SessionRecord and the session:added
+    // payload so the frontend's SessionEntry and the rehydrated value from
+    // list_sessions match exactly.
+    let spawn_ts = state_store::now_ms();
+
     state
         .sessions
         .lock()
         .map_err(|e| format!("lock failed: {e}"))?
         .insert(session_id.clone(), SessionRecord {
             state: State::Spawning,
-            last_event_at_ms: state_store::now_ms(),
+            last_event_at_ms: spawn_ts,
             claude_session_id: None,
             pty: session,
         });
@@ -48,7 +53,7 @@ pub fn spawn_pty(
         name: cwd_basename(&cwd),
         state: State::Spawning,
         claude_session_id: None,
-        last_event_at_ms: state_store::now_ms(),
+        last_event_at_ms: spawn_ts,
     };
     if let Err(e) = app.emit("session:added", &info) {
         tracing::warn!(error = ?e, session_id = %session_id, "session:added emit failed");
