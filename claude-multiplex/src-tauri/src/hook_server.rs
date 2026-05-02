@@ -38,6 +38,7 @@ struct ServerState {
     store: Arc<Store>,
     token: Arc<String>,
     emit: EmitFn,
+    removed_emit: crate::lifecycle::RemovedEmit,
 }
 
 pub struct ServerHandle {
@@ -46,7 +47,11 @@ pub struct ServerHandle {
 }
 
 /// Starts the hook server on a random localhost port. Writes runtime.json and returns a handle.
-pub async fn start(store: Arc<Store>, emit: EmitFn) -> Result<ServerHandle> {
+pub async fn start(
+    store: Arc<Store>,
+    emit: EmitFn,
+    removed_emit: crate::lifecycle::RemovedEmit,
+) -> Result<ServerHandle> {
     let token = generate_token();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
@@ -57,6 +62,7 @@ pub async fn start(store: Arc<Store>, emit: EmitFn) -> Result<ServerHandle> {
         store,
         token: Arc::new(token.clone()),
         emit,
+        removed_emit,
     };
 
     let app = Router::new()
@@ -136,6 +142,18 @@ async fn handle_hook(
     };
     drop(sessions);
     (state.emit)(change);
+
+    // Any transition that lands on Closed or Error triggers the 3-second
+    // removal timer. Idempotent — pty_kill or the spawn_pty emitter thread
+    // may have already scheduled the same removal; the second one is a no-op
+    // because the record is already gone after the first timer fires.
+    if matches!(new_state, crate::state_store::State::Closed | crate::state_store::State::Error) {
+        crate::lifecycle::schedule_removal(
+            state.store.clone(),
+            state.removed_emit.clone(),
+            payload.session_id.clone(),
+        );
+    }
 
     StatusCode::OK
 }

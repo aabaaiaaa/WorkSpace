@@ -69,7 +69,9 @@ async fn full_pipeline_transitions_match() {
             .push((change.session_id, change.state));
     });
 
-    let _handle = hook_server::start(store.clone(), emit)
+    let removed_emit: claude_multiplex_lib::lifecycle::RemovedEmit =
+        std::sync::Arc::new(|_id: &str| {});
+    let _handle = hook_server::start(store.clone(), emit, removed_emit)
         .await
         .expect("start server");
 

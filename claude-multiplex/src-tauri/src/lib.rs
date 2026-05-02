@@ -46,10 +46,11 @@ pub fn run() {
                     tracing::warn!(error = ?e, session_id = %session_id, "session:removed emit failed");
                 }
             });
+            let removed_emit_for_server = removed_emit.clone();
             app.manage(removed_emit);
 
             tauri::async_runtime::spawn(async move {
-                match hook_server::start(store_arc, emit).await {
+                match hook_server::start(store_arc, emit, removed_emit_for_server).await {
                     Ok(handle) => tracing::info!(port = handle.port, "hook server started"),
                     Err(e) => tracing::error!(error = ?e, "hook server failed to start"),
                 }
