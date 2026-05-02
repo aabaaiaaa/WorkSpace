@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod hook_server;
+pub mod job_object;
 pub mod lifecycle;
 pub mod paths;
 pub mod pty;
