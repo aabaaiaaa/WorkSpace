@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { mountTerminal, TerminalHandle } from "./terminal";
 
 export interface SessionAddedPayload {
@@ -64,6 +65,68 @@ export async function addSession(
   panesContainer.appendChild(paneEl);
 
   const termHandle = mountTerminal(paneEl);
+
+  // Clipboard wiring per session (xterm intercepts Ctrl+V/Ctrl+C in WebView2;
+  // route through Tauri clipboard plugin). Also Esc on Processing/Attention
+  // dispatches mark_interrupt so the dot is a pure projection of state_store.
+  termHandle.term.attachCustomKeyEventHandler((event: KeyboardEvent): boolean => {
+    if (event.type !== "keydown") return true;
+
+    if (event.key === "Escape" && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      const entry = sessions.get(payload.session_id);
+      if (entry && (entry.lastState === "processing" || entry.lastState === "attention")) {
+        invoke("mark_interrupt", { sessionId: payload.session_id }).catch(e =>
+          console.warn("mark_interrupt failed:", e)
+        );
+      }
+      return true; // forward Esc to PTY
+    }
+
+    if (!event.ctrlKey || event.shiftKey || event.altKey) return true;
+
+    if (event.key === "v" || event.key === "V") {
+      (async () => {
+        try {
+          const text = await readText();
+          if (text) {
+            const bytes = Array.from(new TextEncoder().encode(text));
+            await invoke("pty_write", { sessionId: payload.session_id, data: bytes });
+          }
+        } catch (e) {
+          console.warn("clipboard paste failed:", e);
+        }
+      })();
+      return false;
+    }
+
+    if (event.key === "c" || event.key === "C") {
+      const term = termHandle.term;
+      if (term.hasSelection()) {
+        (async () => {
+          try {
+            await writeText(term.getSelection());
+            term.clearSelection();
+          } catch (e) {
+            console.warn("clipboard copy failed:", e);
+          }
+        })();
+        return false;
+      }
+      return true;
+    }
+
+    return true;
+  });
+
+  // Pipe xterm keystrokes to the PTY for this session.
+  termHandle.term.onData(async data => {
+    const bytes = Array.from(new TextEncoder().encode(data));
+    try {
+      await invoke("pty_write", { sessionId: payload.session_id, data: bytes });
+    } catch (e) {
+      console.warn("pty_write failed:", e);
+    }
+  });
 
   // Subscribe per-session listeners.
   const unlistenData = await listen<number[]>(
