@@ -47,6 +47,7 @@ async fn session_end_triggers_removal_after_3s() {
             last_event_at_ms: state_store::now_ms(),
             claude_session_id: None,
             pty: pty_session,
+            ready: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
         },
     );
 

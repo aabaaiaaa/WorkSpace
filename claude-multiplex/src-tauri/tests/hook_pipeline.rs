@@ -56,6 +56,7 @@ async fn full_pipeline_transitions_match() {
                 last_event_at_ms: claude_multiplex_lib::state_store::now_ms(),
                 claude_session_id: None,
                 pty: pty_session,
+                ready: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
             },
         );
     }

@@ -1,5 +1,6 @@
 use crate::pty::PtySession;
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
 /// Wall-clock Unix milliseconds. Used everywhere we need a serializable timestamp
@@ -28,6 +29,11 @@ pub struct SessionRecord {
     pub last_event_at_ms: i64,
     pub claude_session_id: Option<String>,
     pub pty: PtySession,
+    /// Frontend signals true via `mark_session_ready` after subscribing to per-session
+    /// listeners. The spawn_pty emitter thread spin-waits on this flag before pumping
+    /// bytes from the PTY channel — without this, early bytes (e.g., ConPTY's DSR
+    /// query) are emitted before the frontend listener registers and silently dropped.
+    pub ready: std::sync::Arc<AtomicBool>,
 }
 
 #[derive(Default)]

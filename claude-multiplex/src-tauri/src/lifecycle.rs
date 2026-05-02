@@ -55,6 +55,7 @@ mod tests {
                 last_event_at_ms: crate::state_store::now_ms(),
                 claude_session_id: None,
                 pty: pty_session,
+                ready: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
             },
         );
 

@@ -5,6 +5,7 @@ use crate::settings_patcher::{self, HookHealth};
 use crate::state_store::{self, HookEvent, SessionRecord, State, Store};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 use tauri::{AppHandle, Emitter, Manager};
@@ -36,6 +37,8 @@ pub fn spawn_pty(
     // list_sessions match exactly.
     let spawn_ts = state_store::now_ms();
 
+    let ready_flag = Arc::new(AtomicBool::new(false));
+
     state
         .sessions
         .lock()
@@ -45,6 +48,7 @@ pub fn spawn_pty(
             last_event_at_ms: spawn_ts,
             claude_session_id: None,
             pty: session,
+            ready: ready_flag.clone(),
         });
 
     // session:added — frontend creates a SessionEntry for this session.
@@ -65,9 +69,15 @@ pub fn spawn_pty(
     let removed_emit_for_thread: RemovedEmit = removed_emit.inner().clone();
     let pty_data_topic = format!("pty:data:{}", session_id_for_thread);
     let pty_exit_topic = format!("pty:exit:{}", session_id_for_thread);
+    let ready_for_thread = ready_flag.clone();
 
     thread::spawn(move || {
-        eprintln!("[pty] emitter thread start session={}", session_id_for_thread);
+        eprintln!("[pty] emitter thread start session={} (waiting for frontend ready)", session_id_for_thread);
+        while !ready_for_thread.load(Ordering::Acquire) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        eprintln!("[pty] emitter thread frontend-ready, beginning byte pump session={}", session_id_for_thread);
+
         let mut total_bytes: usize = 0;
         let mut chunks: usize = 0;
         // 1. Pump bytes from the PTY's mpsc channel into the per-session pty:data topic.
@@ -302,6 +312,21 @@ pub fn mark_interrupt(
     let event_name = format!("session:state:{}", session_id);
     if let Err(e) = app.emit(&event_name, &change) {
         tracing::warn!(error = ?e, event = %event_name, "emit failed");
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn mark_session_ready(
+    state: tauri::State<'_, Arc<Store>>,
+    session_id: String,
+) -> Result<(), String> {
+    let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
+    if let Some(record) = sessions.get(&session_id) {
+        record.ready.store(true, Ordering::Release);
+        eprintln!("[mark_session_ready] {}", session_id);
+    } else {
+        return Err(format!("unknown session_id: {session_id}"));
     }
     Ok(())
 }

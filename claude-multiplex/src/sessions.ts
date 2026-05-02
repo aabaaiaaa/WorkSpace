@@ -168,6 +168,16 @@ export async function addSession(
   };
   sessions.set(payload.session_id, entry);
 
+  // Tell the backend the frontend listeners are ready. The emitter thread
+  // is currently spin-waiting on this flag before it pumps PTY bytes; until
+  // we send this, claude is sitting on a DSR query waiting for the response
+  // we'd otherwise drop.
+  try {
+    await invoke("mark_session_ready", { sessionId: payload.session_id });
+  } catch (e) {
+    console.warn("mark_session_ready failed:", e);
+  }
+
   setActiveSession(payload.session_id);
   onChange();
 }

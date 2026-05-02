@@ -26,6 +26,7 @@ pub fn run() {
             commands::hooks_health,
             commands::mark_interrupt,
             commands::list_sessions,
+            commands::mark_session_ready,
         ])
         .setup(|app| {
             let app_handle = app.handle().clone();
