@@ -15,9 +15,14 @@ pub type RemovedEmit = Arc<dyn Fn(&str) + Send + Sync>;
 /// The 3-second delay matches the spec's "Row fades out and is removed from the
 /// sidebar after ~3s" behavior — backend keeps the record around long enough
 /// for the frontend to play its fade animation.
+///
+/// Implementation note: uses `std::thread::spawn` rather than `tokio::spawn` so
+/// it can be called from any context. The original `tokio::spawn` version
+/// panicked when invoked from `spawn_pty`'s emitter thread (a std::thread, not
+/// in a tokio runtime) on PTY EOF.
 pub fn schedule_removal(store: Arc<Store>, emit: RemovedEmit, session_id: String) {
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(3)).await;
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));
         let _was_present = store
             .sessions
             .lock()
