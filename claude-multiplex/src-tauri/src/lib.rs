@@ -3,6 +3,7 @@ pub mod hook_server;
 pub mod lifecycle;
 pub mod paths;
 pub mod pty;
+pub mod scrollback;
 pub mod settings_patcher;
 pub mod state_store;
 
