@@ -55,8 +55,13 @@ pub async fn start(
     let token = generate_token();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
+    eprintln!("[hook_server] bound 127.0.0.1:{port}");
 
     paths::write_runtime_json(&RuntimeJson { port, token: token.clone() })?;
+    eprintln!(
+        "[hook_server] wrote runtime.json (port={port}, token-len={})",
+        token.len()
+    );
 
     let server_state = ServerState {
         store,
@@ -70,11 +75,14 @@ pub async fn start(
         .with_state(server_state);
 
     tokio::spawn(async move {
+        eprintln!("[hook_server] axum::serve task starting");
         if let Err(e) = axum::serve(listener, app).await {
-            tracing::error!(error = ?e, "hook server crashed");
+            eprintln!("[hook_server] CRASHED: {e:?}");
         }
+        eprintln!("[hook_server] axum::serve task ended");
     });
 
+    eprintln!("[hook_server] start() returning Ok");
     Ok(ServerHandle { port, token })
 }
 

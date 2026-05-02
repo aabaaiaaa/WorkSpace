@@ -50,10 +50,12 @@ pub fn run() {
             let removed_emit_for_server = removed_emit.clone();
             app.manage(removed_emit);
 
+            eprintln!("[setup] spawning hook_server::start task");
             tauri::async_runtime::spawn(async move {
+                eprintln!("[setup] hook_server::start task entering");
                 match hook_server::start(store_arc, emit, removed_emit_for_server).await {
-                    Ok(handle) => tracing::info!(port = handle.port, "hook server started"),
-                    Err(e) => tracing::error!(error = ?e, "hook server failed to start"),
+                    Ok(handle) => eprintln!("[setup] hook_server started on port {}", handle.port),
+                    Err(e) => eprintln!("[setup] hook_server FAILED to start: {e:?}"),
                 }
             });
 

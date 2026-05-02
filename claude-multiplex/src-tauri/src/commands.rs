@@ -67,10 +67,26 @@ pub fn spawn_pty(
     let pty_exit_topic = format!("pty:exit:{}", session_id_for_thread);
 
     thread::spawn(move || {
+        eprintln!("[pty] emitter thread start session={}", session_id_for_thread);
+        let mut total_bytes: usize = 0;
+        let mut chunks: usize = 0;
         // 1. Pump bytes from the PTY's mpsc channel into the per-session pty:data topic.
         while let Ok(chunk) = rx.recv() {
+            chunks += 1;
+            total_bytes += chunk.len();
+            if chunks <= 3 || chunks.is_power_of_two() {
+                eprintln!(
+                    "[pty]   session={} chunk #{} ({} bytes, total {})",
+                    session_id_for_thread, chunks, chunk.len(), total_bytes
+                );
+            }
             let _ = app_clone.emit(&pty_data_topic, &chunk);
         }
+
+        eprintln!(
+            "[pty] emitter thread EOF session={} total {} bytes in {} chunks",
+            session_id_for_thread, total_bytes, chunks
+        );
 
         // 2. Reader closed (PTY EOF). Emit the existing pty:exit signal first.
         let _ = app_clone.emit(&pty_exit_topic, ());
