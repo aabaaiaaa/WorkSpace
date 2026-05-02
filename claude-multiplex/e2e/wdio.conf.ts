@@ -1,0 +1,138 @@
+import { spawn, ChildProcess } from "node:child_process";
+import { setTimeout as wait } from "node:timers/promises";
+import path from "node:path";
+import os from "node:os";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+let tauriDriver: ChildProcess | null = null;
+
+export const config: WebdriverIO.Config = {
+  runner: "local",
+  specs: ["./specs/**/*.e2e.ts"],
+  maxInstances: 1,
+  capabilities: [
+    {
+      "browserName": "wry",
+      "tauri:options": {
+        // tauri build (workspace) emits to <workspace-root>/target/debug/,
+        // not src-tauri/target/debug/ (which is from a direct `cargo build`
+        // inside src-tauri/ and points to the devUrl binary).
+        application: path.resolve(
+          __dirname,
+          "..",
+          "target",
+          "debug",
+          "claude-multiplex.exe",
+        ),
+      },
+      "wdio:tsConfigPath": path.resolve(__dirname, "tsconfig.json"),
+    } as unknown as WebdriverIO.Capabilities,
+  ],
+  logLevel: "info",
+  bail: 0,
+  baseUrl: "http://localhost",
+  waitforTimeout: 10000,
+  connectionRetryTimeout: 60000,
+  connectionRetryCount: 3,
+  hostname: "localhost",
+  port: 4444,
+  framework: "mocha",
+  reporters: ["spec"],
+  mochaOpts: {
+    ui: "bdd",
+    timeout: 60000,
+  },
+
+  onPrepare: async () => {
+    console.log("[wdio] Building self-contained debug binary via tauri build --debug --no-bundle");
+    const { execSync } = await import("node:child_process");
+    const claudeMultiplexDir = path.resolve(__dirname, "..");
+    // On Windows, kill any previously running app instance so cargo can
+    // overwrite the binary (Windows locks executables while they run).
+    if (os.platform() === "win32") {
+      try {
+        execSync("taskkill /F /IM claude-multiplex.exe", { stdio: "ignore", shell: "cmd.exe" });
+        console.log("[wdio] Killed stale claude-multiplex.exe process");
+      } catch {
+        // process wasn't running — that's fine
+      }
+    }
+
+    // On Windows, cargo may not be on the PATH inherited by cmd.exe.
+    // Augment PATH to include the standard cargo bin directory so that
+    // `npm run tauri build` can find `cargo`.
+    const cargoBin = path.join(os.homedir(), ".cargo", "bin");
+    const augmentedEnv = {
+      ...process.env,
+      PATH: [cargoBin, process.env["PATH"] ?? ""].filter(Boolean).join(path.delimiter),
+    };
+
+    try {
+      execSync("npm run tauri build -- --debug --no-bundle", {
+        cwd: claudeMultiplexDir,
+        stdio: "inherit",
+        shell: os.platform() === "win32" ? "cmd.exe" : "/bin/sh",
+        env: augmentedEnv,
+      });
+    } catch (e) {
+      throw new Error(`tauri build failed: ${e}`);
+    }
+
+    const exe = path.resolve(
+      __dirname,
+      "..",
+      "target",
+      "debug",
+      "claude-multiplex.exe",
+    );
+    if (!fs.existsSync(exe)) {
+      throw new Error(`App binary not found at ${exe} after tauri build`);
+    }
+    console.log(`[wdio] Built binary at ${exe}`);
+
+    console.log("[wdio] Spawning tauri-driver");
+    // tauri-driver acts as a WebDriver intermediary in front of the native driver
+    // (MSEdgeDriver for Windows / WebView2). If MSEdgeDriver is not on PATH, pass
+    // its absolute path via --native-driver.  The TAURI_DRIVER_NATIVE flag env var
+    // can override at runtime:
+    //   TAURI_DRIVER_NATIVE=C:\path\to\msedgedriver.exe npm run e2e
+    const nativeDriverArgs: string[] = [];
+    const nativeDriverEnv = process.env["TAURI_DRIVER_NATIVE"];
+    if (nativeDriverEnv) {
+      nativeDriverArgs.push("--native-driver", nativeDriverEnv);
+    }
+
+    tauriDriver = spawn(
+      "C:\\Users\\jeastaugh\\.cargo\\bin\\tauri-driver.exe",
+      nativeDriverArgs,
+      {
+        stdio: ["ignore", "inherit", "inherit"],
+        shell: false,
+        // Pass augmented PATH so tauri-driver can find msedgedriver.exe
+        // (on Windows it lives in ~/.cargo/bin alongside tauri-driver itself).
+        env: augmentedEnv,
+      },
+    );
+
+    if (!tauriDriver.pid) {
+      throw new Error(
+        "tauri-driver failed to start. Ensure it's installed " +
+        "(`cargo install tauri-driver`) and that Microsoft Edge WebDriver " +
+        "is on PATH and matches the WebView2 runtime version, or set " +
+        "TAURI_DRIVER_NATIVE=<path-to-msedgedriver.exe>.",
+      );
+    }
+
+    await wait(2000);
+  },
+
+  onComplete: async () => {
+    if (tauriDriver && !tauriDriver.killed) {
+      tauriDriver.kill();
+      await wait(500);
+    }
+  },
+};

@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod hook_server;
+pub mod lifecycle;
 pub mod paths;
 pub mod pty;
 pub mod settings_patcher;
@@ -24,6 +25,8 @@ pub fn run() {
             commands::verify_hooks,
             commands::hooks_health,
             commands::mark_interrupt,
+            commands::list_sessions,
+            commands::mark_session_ready,
         ])
         .setup(|app| {
             let app_handle = app.handle().clone();
@@ -38,10 +41,22 @@ pub fn run() {
                 }
             });
 
+            let removed_emit_handle = app_handle.clone();
+            let removed_emit: lifecycle::RemovedEmit = Arc::new(move |session_id: &str| {
+                let payload = serde_json::json!({ "session_id": session_id });
+                if let Err(e) = removed_emit_handle.emit("session:removed", &payload) {
+                    tracing::warn!(error = ?e, session_id = %session_id, "session:removed emit failed");
+                }
+            });
+            let removed_emit_for_server = removed_emit.clone();
+            app.manage(removed_emit);
+
+            eprintln!("[setup] spawning hook_server::start task");
             tauri::async_runtime::spawn(async move {
-                match hook_server::start(store_arc, emit).await {
-                    Ok(handle) => tracing::info!(port = handle.port, "hook server started"),
-                    Err(e) => tracing::error!(error = ?e, "hook server failed to start"),
+                eprintln!("[setup] hook_server::start task entering");
+                match hook_server::start(store_arc, emit, removed_emit_for_server).await {
+                    Ok(handle) => eprintln!("[setup] hook_server started on port {}", handle.port),
+                    Err(e) => eprintln!("[setup] hook_server FAILED to start: {e:?}"),
                 }
             });
 

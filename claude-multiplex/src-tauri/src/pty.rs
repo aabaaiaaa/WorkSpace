@@ -95,6 +95,16 @@ impl PtySession {
         c.kill()?;
         Ok(())
     }
+
+    /// Block until the child process exits, returning its exit code (0 for clean
+    /// exit, non-zero for crash/kill). Returns `None` if the underlying mutex is
+    /// poisoned or the child handle is gone — callers treat that as "unknown,
+    /// assume non-zero".
+    pub fn wait_exit_code(&self) -> Option<i32> {
+        let mut child = self.child.lock().ok()?;
+        let status = child.wait().ok()?;
+        Some(status.exit_code() as i32)
+    }
 }
 
 #[cfg(test)]
@@ -133,5 +143,36 @@ mod tests {
             "expected 'hello' in output, got: {:?}",
             s
         );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn child_exit_code_captured() {
+        // Spawn a process that exits with a known non-zero code.
+        let (session, rx) = spawn(
+            "cmd.exe",
+            &["/c", "exit 7"],
+            ".",
+            &[],
+            80,
+            24,
+        )
+        .expect("spawn cmd /c exit 7");
+
+        // ConPTY sends a DSR probe (\x1b[6n) at startup and blocks the child
+        // until it receives a cursor-position reply. Reply immediately so the
+        // child can proceed to execute `exit 7`.
+        session.write(b"\x1b[1;1R").expect("write DSR response");
+
+        // Drain stdout until EOF so the child has actually exited.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while std::time::Instant::now() < deadline {
+            if rx.recv_timeout(std::time::Duration::from_millis(200)).is_err() {
+                break;
+            }
+        }
+
+        let code = session.wait_exit_code();
+        assert_eq!(code, Some(7), "expected exit code 7, got {code:?}");
     }
 }

@@ -11,7 +11,6 @@ use base64::Engine;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use std::time::Instant;
 use subtle::ConstantTimeEq;
 
 #[derive(Deserialize, Debug)]
@@ -39,6 +38,7 @@ struct ServerState {
     store: Arc<Store>,
     token: Arc<String>,
     emit: EmitFn,
+    removed_emit: crate::lifecycle::RemovedEmit,
 }
 
 pub struct ServerHandle {
@@ -47,17 +47,27 @@ pub struct ServerHandle {
 }
 
 /// Starts the hook server on a random localhost port. Writes runtime.json and returns a handle.
-pub async fn start(store: Arc<Store>, emit: EmitFn) -> Result<ServerHandle> {
+pub async fn start(
+    store: Arc<Store>,
+    emit: EmitFn,
+    removed_emit: crate::lifecycle::RemovedEmit,
+) -> Result<ServerHandle> {
     let token = generate_token();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
+    eprintln!("[hook_server] bound 127.0.0.1:{port}");
 
     paths::write_runtime_json(&RuntimeJson { port, token: token.clone() })?;
+    eprintln!(
+        "[hook_server] wrote runtime.json (port={port}, token-len={})",
+        token.len()
+    );
 
     let server_state = ServerState {
         store,
         token: Arc::new(token.clone()),
         emit,
+        removed_emit,
     };
 
     let app = Router::new()
@@ -65,11 +75,14 @@ pub async fn start(store: Arc<Store>, emit: EmitFn) -> Result<ServerHandle> {
         .with_state(server_state);
 
     tokio::spawn(async move {
+        eprintln!("[hook_server] axum::serve task starting");
         if let Err(e) = axum::serve(listener, app).await {
-            tracing::error!(error = ?e, "hook server crashed");
+            eprintln!("[hook_server] CRASHED: {e:?}");
         }
+        eprintln!("[hook_server] axum::serve task ended");
     });
 
+    eprintln!("[hook_server] start() returning Ok");
     Ok(ServerHandle { port, token })
 }
 
@@ -123,7 +136,7 @@ async fn handle_hook(
     let new_state = crate::state_store::transition(record.state, event);
     eprintln!("[hook]   {:?} + {:?} -> {:?}", prev_state, event, new_state);
     record.state = new_state;
-    record.last_event_at = Instant::now();
+    record.last_event_at_ms = crate::state_store::now_ms();
     if record.claude_session_id.is_none() {
         if let Some(cs) = payload.claude_session_id.clone() {
             record.claude_session_id = Some(cs);
@@ -137,6 +150,18 @@ async fn handle_hook(
     };
     drop(sessions);
     (state.emit)(change);
+
+    // Any transition that lands on Closed or Error triggers the 3-second
+    // removal timer. Idempotent — pty_kill or the spawn_pty emitter thread
+    // may have already scheduled the same removal; the second one is a no-op
+    // because the record is already gone after the first timer fires.
+    if matches!(new_state, crate::state_store::State::Closed | crate::state_store::State::Error) {
+        crate::lifecycle::schedule_removal(
+            state.store.clone(),
+            state.removed_emit.clone(),
+            payload.session_id.clone(),
+        );
+    }
 
     StatusCode::OK
 }

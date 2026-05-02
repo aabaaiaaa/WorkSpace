@@ -9,7 +9,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn helper_exe() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -53,9 +53,10 @@ async fn full_pipeline_transitions_match() {
             session_id.clone(),
             SessionRecord {
                 state: State::Spawning,
-                last_event_at: Instant::now(),
+                last_event_at_ms: claude_multiplex_lib::state_store::now_ms(),
                 claude_session_id: None,
                 pty: pty_session,
+                ready: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
             },
         );
     }
@@ -69,7 +70,9 @@ async fn full_pipeline_transitions_match() {
             .push((change.session_id, change.state));
     });
 
-    let _handle = hook_server::start(store.clone(), emit)
+    let removed_emit: claude_multiplex_lib::lifecycle::RemovedEmit =
+        std::sync::Arc::new(|_id: &str| {});
+    let _handle = hook_server::start(store.clone(), emit, removed_emit)
         .await
         .expect("start server");
 
