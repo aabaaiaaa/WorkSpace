@@ -4,6 +4,18 @@ import { setTimeout as wait } from "node:timers/promises";
 
 describe("session lifecycle (fade + remove)", () => {
   it("kill button transitions row to closed and removes it after 3s", async () => {
+    // tauri-driver sometimes opens the WebView on about:blank before the app
+    // navigates to tauri.localhost/. Wait for the real page to be loaded first.
+    await browser.waitUntil(
+      async () => {
+        const url = await browser.getUrl();
+        return !url.startsWith("about:");
+      },
+      { timeout: 15000, timeoutMsg: "expected page to navigate away from about:blank" },
+    );
+    // Wait for the UI to finish initialising before interacting with form fields.
+    await $("#spawn").waitForExist({ timeout: 10000 });
+
     // Spawn one session with a fast-exit child so the test isn't slow.
     // We use cmd /c "echo hi & timeout 60" so it stays alive for the test
     // duration but exits cleanly when killed.

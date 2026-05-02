@@ -4,6 +4,18 @@ import { setTimeout as wait } from "node:timers/promises";
 
 describe("list_sessions hydration after WebView reload", () => {
   it("rebuilds the sidebar from list_sessions on reload", async () => {
+    // tauri-driver sometimes opens the WebView on about:blank before the app
+    // navigates to tauri.localhost/. Wait for the real page to be loaded first.
+    await browser.waitUntil(
+      async () => {
+        const url = await browser.getUrl();
+        return !url.startsWith("about:");
+      },
+      { timeout: 15000, timeoutMsg: "expected page to navigate away from about:blank" },
+    );
+    // Wait for the UI to finish initialising before interacting with form fields.
+    await $("#spawn").waitForExist({ timeout: 10000 });
+
     // Spawn two sessions.
     await $("#cmd").setValue("cmd.exe");
     await $("#args").setValue("/c timeout 120");

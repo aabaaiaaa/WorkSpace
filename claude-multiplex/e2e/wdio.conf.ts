@@ -17,10 +17,12 @@ export const config: WebdriverIO.Config = {
     {
       "browserName": "wry",
       "tauri:options": {
+        // tauri build (workspace) emits to <workspace-root>/target/debug/,
+        // not src-tauri/target/debug/ (which is from a direct `cargo build`
+        // inside src-tauri/ and points to the devUrl binary).
         application: path.resolve(
           __dirname,
           "..",
-          "src-tauri",
           "target",
           "debug",
           "claude-multiplex.exe",
@@ -45,21 +47,53 @@ export const config: WebdriverIO.Config = {
   },
 
   onPrepare: async () => {
+    console.log("[wdio] Building self-contained debug binary via tauri build --debug --no-bundle");
+    const { execSync } = await import("node:child_process");
+    const claudeMultiplexDir = path.resolve(__dirname, "..");
+    // On Windows, kill any previously running app instance so cargo can
+    // overwrite the binary (Windows locks executables while they run).
+    if (os.platform() === "win32") {
+      try {
+        execSync("taskkill /F /IM claude-multiplex.exe", { stdio: "ignore", shell: "cmd.exe" });
+        console.log("[wdio] Killed stale claude-multiplex.exe process");
+      } catch {
+        // process wasn't running — that's fine
+      }
+    }
+
+    // On Windows, cargo may not be on the PATH inherited by cmd.exe.
+    // Augment PATH to include the standard cargo bin directory so that
+    // `npm run tauri build` can find `cargo`.
+    const cargoBin = path.join(os.homedir(), ".cargo", "bin");
+    const augmentedEnv = {
+      ...process.env,
+      PATH: [cargoBin, process.env["PATH"] ?? ""].filter(Boolean).join(path.delimiter),
+    };
+
+    try {
+      execSync("npm run tauri build -- --debug --no-bundle", {
+        cwd: claudeMultiplexDir,
+        stdio: "inherit",
+        shell: os.platform() === "win32" ? "cmd.exe" : "/bin/sh",
+        env: augmentedEnv,
+      });
+    } catch (e) {
+      throw new Error(`tauri build failed: ${e}`);
+    }
+
     const exe = path.resolve(
       __dirname,
       "..",
-      "src-tauri",
       "target",
       "debug",
       "claude-multiplex.exe",
     );
     if (!fs.existsSync(exe)) {
-      throw new Error(
-        `App binary not found at ${exe}. Run \`npm run build && cd src-tauri && cargo build\` ` +
-        `from claude-multiplex/ first to produce a debug build.`,
-      );
+      throw new Error(`App binary not found at ${exe} after tauri build`);
     }
+    console.log(`[wdio] Built binary at ${exe}`);
 
+    console.log("[wdio] Spawning tauri-driver");
     // tauri-driver acts as a WebDriver intermediary in front of the native driver
     // (MSEdgeDriver for Windows / WebView2). If MSEdgeDriver is not on PATH, pass
     // its absolute path via --native-driver.  The TAURI_DRIVER_NATIVE flag env var
@@ -77,6 +111,9 @@ export const config: WebdriverIO.Config = {
       {
         stdio: ["ignore", "inherit", "inherit"],
         shell: false,
+        // Pass augmented PATH so tauri-driver can find msedgedriver.exe
+        // (on Windows it lives in ~/.cargo/bin alongside tauri-driver itself).
+        env: augmentedEnv,
       },
     );
 
