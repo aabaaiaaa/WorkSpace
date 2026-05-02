@@ -309,3 +309,35 @@ fn cwd_basename(cwd: &str) -> String {
         .map(|s| s.to_string())
         .unwrap_or_else(|| cwd.to_string())
 }
+
+#[tauri::command]
+pub fn list_sessions(state: tauri::State<'_, Arc<Store>>) -> Result<Vec<SessionInfo>, String> {
+    let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
+    let mut infos: Vec<SessionInfo> = sessions
+        .iter()
+        .map(|(session_id, record)| SessionInfo {
+            session_id: session_id.clone(),
+            // We don't store the original cwd on SessionRecord today; fall back to
+            // the session_id prefix as a name. Plan 4 will add a `name` field to
+            // SessionRecord populated at spawn time. For Plan 3, the
+            // session:added event already carries the correct name; this fallback
+            // only matters if the WebView reloads — at which point the user can
+            // re-spawn with the correct cwd if needed.
+            name: short_session_id(session_id),
+            state: record.state,
+            claude_session_id: record.claude_session_id.clone(),
+            last_event_at_ms: record.last_event_at_ms,
+        })
+        .collect();
+    // Sort by last_event_at_ms desc so the most-recently-active session is first.
+    infos.sort_by(|a, b| b.last_event_at_ms.cmp(&a.last_event_at_ms));
+    Ok(infos)
+}
+
+fn short_session_id(session_id: &str) -> String {
+    if session_id.len() > 8 {
+        format!("{}…", &session_id[..8])
+    } else {
+        session_id.to_string()
+    }
+}
