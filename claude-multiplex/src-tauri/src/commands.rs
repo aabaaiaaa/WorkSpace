@@ -214,15 +214,21 @@ pub fn pty_kill(
     // 2. Dispatch SessionEnd through the state machine — emits state change,
     //    schedules 3-second removal. dispatch_event handles all three.
     //
-    // Note on dual-schedule: pty_kill schedules removal at SessionEnd here,
-    // AND the spawn_pty emitter thread (after the kill causes PTY EOF)
-    // also dispatches SessionEnd-or-ChildExitNonZero, which also schedules
-    // removal. The result is two `session:removed` events for the same
-    // session_id. lifecycle::schedule_removal is idempotent on the *store
-    // removal* (HashMap::remove is a no-op if absent) but NOT on the
-    // *emit* — it always fires. The frontend's Map-based session tracking
-    // tolerates the duplicate (idempotent removal). Documented here so a
-    // future debugger doesn't chase a phantom bug.
+    // Note on dual-schedule + transient state flip: pty_kill schedules
+    // removal at SessionEnd here, AND the spawn_pty emitter thread (after
+    // the kill causes PTY EOF) also dispatches — but with ChildExitNonZero
+    // because TerminateJobObject sets the child exit code to 1. So the
+    // sequence the frontend sees is:
+    //   1. session:state{state: Closed}      (this dispatch)
+    //   2. session:state{state: Error}       (emitter thread, Closed→Error)
+    //   3. session:removed                   (lifecycle timer #1, 3s later)
+    //   4. session:removed                   (lifecycle timer #2)
+    // The Error flip during the 3s fade is cosmetic — the frontend's
+    // Map-based session tracking tolerates the duplicate session:removed
+    // (idempotent removal). A future cleanup could add a `user_killed`
+    // flag on SessionRecord so the emitter thread suppresses its dispatch
+    // when the kill was user-initiated; until then, this is documented
+    // pre-existing behavior, not a T14 regression.
     let _ = crate::dispatch::dispatch_event(
         state.inner(),
         &session_id,
