@@ -28,6 +28,13 @@ pub fn runtime_json_path() -> Result<PathBuf> {
     Ok(local_app_dir()?.join("runtime.json"))
 }
 
+/// Returns %LOCALAPPDATA%\ClaudeMultiplex\logs (creating it if needed).
+pub fn log_dir() -> Result<PathBuf> {
+    let path = local_app_dir()?.join("logs");
+    std::fs::create_dir_all(&path)?;
+    Ok(path)
+}
+
 pub fn write_runtime_json(rt: &RuntimeJson) -> Result<()> {
     let path = runtime_json_path()?;
     let json = serde_json::to_string(rt)?;
@@ -59,5 +66,12 @@ mod tests {
         let read = read_runtime_json().expect("read");
         assert_eq!(read.port, 51234);
         assert_eq!(read.token, "abc123");
+    }
+
+    #[test]
+    fn log_dir_creates_logs_subdirectory() {
+        let path = log_dir().expect("resolves");
+        assert!(path.is_dir(), "expected directory: {}", path.display());
+        assert!(path.ends_with("logs"));
     }
 }

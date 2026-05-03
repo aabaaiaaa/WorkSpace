@@ -8,6 +8,7 @@ pub mod pty;
 pub mod scrollback;
 pub mod settings_patcher;
 pub mod state_store;
+pub mod tracing_init;
 
 use std::sync::Arc;
 use state_store::Store;
