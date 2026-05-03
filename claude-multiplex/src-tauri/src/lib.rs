@@ -30,6 +30,7 @@ pub fn run() {
             commands::mark_interrupt,
             commands::list_sessions,
             commands::mark_session_ready,
+            commands::get_scrollback,
         ])
         .setup(|app| {
             // Initialize tracing first so subsequent setup work logs through it.

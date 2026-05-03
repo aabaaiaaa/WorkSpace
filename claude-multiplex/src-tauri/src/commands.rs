@@ -367,6 +367,22 @@ fn cwd_basename(cwd: &str) -> String {
 }
 
 #[tauri::command]
+pub fn get_scrollback(
+    state: tauri::State<'_, Arc<Store>>,
+    session_id: String,
+) -> Result<Vec<u8>, String> {
+    let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
+    let record = sessions
+        .get(&session_id)
+        .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
+    let scrollback = record
+        .scrollback
+        .lock()
+        .map_err(|e| format!("scrollback lock: {e}"))?;
+    Ok(scrollback.snapshot())
+}
+
+#[tauri::command]
 pub fn list_sessions(state: tauri::State<'_, Arc<Store>>) -> Result<Vec<SessionInfo>, String> {
     let mut sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
     let mut infos: Vec<SessionInfo> = sessions
