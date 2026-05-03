@@ -123,44 +123,23 @@ async fn handle_hook(
         return StatusCode::BAD_REQUEST;
     };
 
-    let mut sessions = state.store.sessions.lock().expect("store mutex");
-    let Some(record) = sessions.get_mut(&payload.session_id) else {
-        tracing::warn!(session = %payload.session_id, "dropped: unknown session_id");
-        return StatusCode::OK; // 200 so helper doesn't retry / surface to user
-    };
+    let result = crate::dispatch::dispatch_event(
+        &state.store,
+        &payload.session_id,
+        event,
+        payload.claude_session_id.clone(),
+        &state.emit,
+        &state.removed_emit,
+    );
 
-    let prev_state = record.state;
-    let new_state = crate::state_store::transition(record.state, event);
-    tracing::info!(prev = ?prev_state, event = ?event, new = ?new_state, "transition");
-    record.state = new_state;
-    record.last_event_at_ms = crate::state_store::now_ms();
-    if record.claude_session_id.is_none() {
-        if let Some(cs) = payload.claude_session_id.clone() {
-            record.claude_session_id = Some(cs);
+    match result {
+        Some(_change) => StatusCode::OK,
+        None => {
+            tracing::warn!(session = %payload.session_id, "hook dropped: unknown session_id");
+            // 200 so helper doesn't retry / surface to user
+            StatusCode::OK
         }
     }
-
-    let change = StateChange {
-        session_id: payload.session_id.clone(),
-        state: new_state,
-        claude_session_id: record.claude_session_id.clone(),
-    };
-    drop(sessions);
-    (state.emit)(change);
-
-    // Any transition that lands on Closed or Error triggers the 3-second
-    // removal timer. Idempotent — pty_kill or the spawn_pty emitter thread
-    // may have already scheduled the same removal; the second one is a no-op
-    // because the record is already gone after the first timer fires.
-    if matches!(new_state, crate::state_store::State::Closed | crate::state_store::State::Error) {
-        crate::lifecycle::schedule_removal(
-            state.store.clone(),
-            state.removed_emit.clone(),
-            payload.session_id.clone(),
-        );
-    }
-
-    StatusCode::OK
 }
 
 fn valid_token(headers: &HeaderMap, expected: &str) -> bool {
