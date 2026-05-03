@@ -119,9 +119,9 @@ html, body {
   flex: 0 0 auto;
 }
 .row-dot.state-spawning   { background: #888; }
-.row-dot.state-idle       { background: #3a3; }
+.row-dot.state-idle       { background: #2a7d2a; }
 .row-dot.state-processing { background: #36c; animation: pulse 1.2s infinite; }
-.row-dot.state-waiting    { background: #3f3; }
+.row-dot.state-waiting    { background: #5fff5f; }
 .row-dot.state-attention  { background: #fa3; animation: pulse 1.2s infinite; }
 .row-dot.state-closed     { background: #888; }
 .row-dot.state-error      { background: #c33; }
