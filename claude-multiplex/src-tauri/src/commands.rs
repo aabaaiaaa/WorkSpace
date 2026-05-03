@@ -1,5 +1,5 @@
-use crate::hook_server::StateChange;
-use crate::lifecycle::{self, RemovedEmit};
+use crate::hook_server;
+use crate::lifecycle::RemovedEmit;
 use crate::pty;
 use crate::scrollback::{ScrollbackBuffer, DEFAULT_CAP};
 use crate::settings_patcher::{self, HookHealth};
@@ -85,6 +85,13 @@ pub fn spawn_pty(
     let pty_exit_topic = format!("pty:exit:{}", session_id_for_thread);
     let ready_for_thread = ready_flag.clone();
 
+    // Capture EmitFn for the emitter thread to dispatch state changes.
+    // Tauri's app.state() returns the same Arc; cloning is cheap.
+    let emit_for_thread: hook_server::EmitFn = app
+        .state::<hook_server::EmitFn>()
+        .inner()
+        .clone();
+
     thread::spawn(move || {
         tracing::info!(session = %session_id_for_thread, "emitter thread start (waiting for frontend ready)");
         while !ready_for_thread.load(Ordering::Acquire) {
@@ -136,33 +143,22 @@ pub fn spawn_pty(
             _ => HookEvent::ChildExitNonZero,
         };
 
-        // 4. Dispatch through the state machine, emit session:state:<id>,
-        //    then schedule the 3-second removal.
-        {
-            let mut sessions = match store_for_thread.sessions.lock() {
-                Ok(s) => s,
-                Err(_) => return,
-            };
-            if let Some(record) = sessions.get_mut(&session_id_for_thread) {
-                let new_state = state_store::transition(record.state, event);
-                record.state = new_state;
-                record.last_event_at_ms = state_store::now_ms();
-
-                let change = StateChange {
-                    session_id: session_id_for_thread.clone(),
-                    state: new_state,
-                    claude_session_id: record.claude_session_id.clone(),
-                };
-                let event_name = format!("session:state:{}", session_id_for_thread);
-                let _ = app_clone.emit(&event_name, &change);
-            }
-            // Lock drops here.
-        }
-
-        lifecycle::schedule_removal(
-            store_for_thread,
-            removed_emit_for_thread,
-            session_id_for_thread,
+        // 4. Dispatch through the state machine — emits session:state:<id>
+        //    and schedules the 3-second removal in one call.
+        //
+        // Note on dual-schedule: when pty_kill is the trigger that caused
+        // this PTY EOF, pty_kill ALSO dispatches SessionEnd and schedules
+        // its own removal, leading to two `session:removed` events for
+        // the same session_id. lifecycle::schedule_removal is idempotent
+        // on store removal but always emits; the frontend tolerates the
+        // duplicate via Map-based idempotent removal.
+        let _ = crate::dispatch::dispatch_event(
+            &store_for_thread,
+            &session_id_for_thread,
+            event,
+            None,
+            &emit_for_thread,
+            &removed_emit_for_thread,
         );
     });
 
@@ -194,43 +190,47 @@ pub fn pty_resize(
 
 #[tauri::command]
 pub fn pty_kill(
-    app: AppHandle,
     state: tauri::State<'_, Arc<Store>>,
     removed_emit: tauri::State<'_, RemovedEmit>,
+    emit: tauri::State<'_, hook_server::EmitFn>,
     session_id: String,
 ) -> Result<(), String> {
-    // Step 1: dispatch SessionEnd through the state machine and emit the
-    // resulting state change. The record stays in the store (in Closed state)
-    // so the frontend's fade animation has something to keep referring to.
-    let mut sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
-    let Some(record) = sessions.get_mut(&session_id) else {
-        return Err(format!("unknown session_id: {session_id}"));
-    };
-    let new_state = state_store::transition(record.state, HookEvent::SessionEnd);
-    record.state = new_state;
-    record.last_event_at_ms = state_store::now_ms();
-    let change = StateChange {
-        session_id: session_id.clone(),
-        state: new_state,
-        claude_session_id: record.claude_session_id.clone(),
-    };
-    let kill_result = record.pty.kill();
-    drop(sessions); // release lock before emit + schedule
-
-    let event_name = format!("session:state:{}", session_id);
-    if let Err(e) = app.emit(&event_name, &change) {
-        tracing::warn!(error = ?e, event = %event_name, "emit failed");
+    // 1. Terminate the entire process tree atomically. JobHandle.terminate()
+    //    fires TerminateJobObject(handle, 1) — no manual TerminateProcess walk.
+    //    The previous `record.pty.kill()` only killed the immediate child
+    //    (Plan 3 bug); descendants like cmd.exe / claude-tool.exe stayed
+    //    orphaned. Job Objects bind the whole tree.
+    {
+        let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
+        let Some(record) = sessions.get(&session_id) else {
+            return Err(format!("unknown session_id: {session_id}"));
+        };
+        record
+            .job
+            .terminate()
+            .map_err(|e| format!("kill failed: {e}"))?;
     }
 
-    // Step 2: schedule removal in 3s. The record is *not* removed here — the
-    // timer will remove it after the frontend has played its fade.
-    lifecycle::schedule_removal(
-        state.inner().clone(),
-        removed_emit.inner().clone(),
-        session_id.clone(),
+    // 2. Dispatch SessionEnd through the state machine — emits state change,
+    //    schedules 3-second removal. dispatch_event handles all three.
+    //
+    // Note on dual-schedule: pty_kill schedules removal at SessionEnd here,
+    // AND the spawn_pty emitter thread (after the kill causes PTY EOF)
+    // also dispatches SessionEnd-or-ChildExitNonZero, which also schedules
+    // removal. The result is two `session:removed` events for the same
+    // session_id. lifecycle::schedule_removal is idempotent on the *store
+    // removal* (HashMap::remove is a no-op if absent) but NOT on the
+    // *emit* — it always fires. The frontend's Map-based session tracking
+    // tolerates the duplicate (idempotent removal). Documented here so a
+    // future debugger doesn't chase a phantom bug.
+    let _ = crate::dispatch::dispatch_event(
+        state.inner(),
+        &session_id,
+        crate::state_store::HookEvent::SessionEnd,
+        None,
+        emit.inner(),
+        removed_emit.inner(),
     );
-
-    kill_result.map_err(|e| format!("kill failed: {e}"))?;
     Ok(())
 }
 
@@ -304,34 +304,23 @@ pub fn hooks_health(app: tauri::AppHandle) -> Result<String, String> {
 /// server so the dot is always a pure projection of the state_store.
 #[tauri::command]
 pub fn mark_interrupt(
-    app: AppHandle,
     state: tauri::State<'_, Arc<Store>>,
+    removed_emit: tauri::State<'_, RemovedEmit>,
+    emit: tauri::State<'_, hook_server::EmitFn>,
     session_id: String,
 ) -> Result<(), String> {
     tracing::info!(session = %session_id, "mark_interrupt");
-
-    let mut sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
-    let Some(record) = sessions.get_mut(&session_id) else {
+    let result = crate::dispatch::dispatch_event(
+        state.inner(),
+        &session_id,
+        crate::state_store::HookEvent::UserInterrupt,
+        None,
+        emit.inner(),
+        removed_emit.inner(),
+    );
+    if result.is_none() {
         tracing::warn!(session = %session_id, "mark_interrupt dropped: unknown session_id");
         return Err(format!("unknown session_id: {session_id}"));
-    };
-
-    let prev_state = record.state;
-    let new_state = state_store::transition(record.state, HookEvent::UserInterrupt);
-    record.state = new_state;
-    record.last_event_at_ms = state_store::now_ms();
-    tracing::info!(session = %session_id, prev = ?prev_state, new = ?new_state, "mark_interrupt transition");
-
-    let change = StateChange {
-        session_id: session_id.clone(),
-        state: new_state,
-        claude_session_id: record.claude_session_id.clone(),
-    };
-    drop(sessions);
-
-    let event_name = format!("session:state:{}", session_id);
-    if let Err(e) = app.emit(&event_name, &change) {
-        tracing::warn!(error = ?e, event = %event_name, "emit failed");
     }
     Ok(())
 }

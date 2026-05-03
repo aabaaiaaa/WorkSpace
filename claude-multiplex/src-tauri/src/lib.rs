@@ -58,6 +58,10 @@ pub fn run() {
                     tracing::warn!(error = ?e, event = %event_name, "emit failed");
                 }
             });
+            // Manage a clone so commands.rs can inject it via
+            // `tauri::State<'_, hook_server::EmitFn>`. The original `emit`
+            // still moves into the hook_server::start spawn task below.
+            app.manage(emit.clone());
 
             let removed_emit_handle = app_handle.clone();
             let removed_emit: lifecycle::RemovedEmit = Arc::new(move |session_id: &str| {
