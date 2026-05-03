@@ -1,12 +1,14 @@
 use crate::hook_server::StateChange;
+use crate::job_object::JobHandle;
 use crate::lifecycle::{self, RemovedEmit};
 use crate::pty;
+use crate::scrollback::{ScrollbackBuffer, DEFAULT_CAP};
 use crate::settings_patcher::{self, HookHealth};
 use crate::state_store::{self, HookEvent, SessionRecord, State, Store};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
@@ -49,6 +51,9 @@ pub fn spawn_pty(
             claude_session_id: None,
             pty: session,
             ready: ready_flag.clone(),
+            job: JobHandle::new().expect("placeholder job - T10 will replace with PTY-attached job"),
+            scrollback: Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP))),
+            name: cwd_basename(&cwd),
         });
 
     // session:added — frontend creates a SessionEntry for this session.

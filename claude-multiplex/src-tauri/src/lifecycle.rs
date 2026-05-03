@@ -35,6 +35,8 @@ pub fn schedule_removal(store: Arc<Store>, emit: RemovedEmit, session_id: String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::job_object::JobHandle;
+    use crate::scrollback::{ScrollbackBuffer, DEFAULT_CAP};
     use crate::state_store::{SessionRecord, State, Store};
     use std::sync::Mutex;
 
@@ -61,6 +63,9 @@ mod tests {
                 claude_session_id: None,
                 pty: pty_session,
                 ready: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+                job: JobHandle::new().expect("job"),
+                scrollback: Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP))),
+                name: "placeholder".to_string(),
             },
         );
 

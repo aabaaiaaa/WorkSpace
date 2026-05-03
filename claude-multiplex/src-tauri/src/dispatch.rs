@@ -43,7 +43,9 @@ pub fn dispatch_event(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::job_object::JobHandle;
     use crate::pty;
+    use crate::scrollback::{ScrollbackBuffer, DEFAULT_CAP};
     use crate::state_store::SessionRecord;
     use std::sync::atomic::AtomicBool;
     use std::sync::Mutex;
@@ -64,6 +66,9 @@ mod tests {
             claude_session_id: None,
             pty: pty_session,
             ready: Arc::new(AtomicBool::new(true)),
+            job: JobHandle::new().expect("job"),
+            scrollback: Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP))),
+            name: "placeholder".to_string(),
         }
     }
 

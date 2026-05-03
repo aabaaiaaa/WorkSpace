@@ -3,7 +3,9 @@
 //! state machine transitions independently with no crosstalk.
 
 use claude_multiplex_lib::hook_server;
+use claude_multiplex_lib::job_object::JobHandle;
 use claude_multiplex_lib::pty;
+use claude_multiplex_lib::scrollback::{ScrollbackBuffer, DEFAULT_CAP};
 use claude_multiplex_lib::state_store::{self, SessionRecord, State, Store};
 use claude_multiplex_lib::lifecycle;
 
@@ -47,6 +49,9 @@ fn insert_placeholder_session(store: &Store, session_id: &str) {
             claude_session_id: None,
             pty: pty_session,
             ready: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            job: JobHandle::new().expect("job"),
+            scrollback: Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP))),
+            name: "placeholder".to_string(),
         },
     );
 }
