@@ -70,8 +70,11 @@ pub fn spawn(
                     // Capture into scrollback BEFORE the channel send so a slow
                     // receiver (or one that drops the channel) doesn't lose the
                     // bytes from the snapshot history.
-                    if let Ok(mut sb) = scrollback.lock() {
-                        sb.push(&chunk);
+                    match scrollback.lock() {
+                        Ok(mut sb) => sb.push(&chunk),
+                        Err(_) => {
+                            tracing::warn!("scrollback mutex poisoned; dropping chunk from history");
+                        }
                     }
                     if tx.send(chunk).is_err() {
                         break; // receiver dropped

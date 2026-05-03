@@ -32,6 +32,21 @@ pub fn run() {
             commands::mark_session_ready,
         ])
         .setup(|app| {
+            // Initialize tracing first so subsequent setup work logs through it.
+            let guard = match crate::tracing_init::init() {
+                Ok(g) => g,
+                Err(e) => {
+                    eprintln!("[setup] tracing_init failed: {e:?} — continuing without log file");
+                    // Construct a minimal stderr-only fallback subscriber so
+                    // tracing macros still produce output.
+                    tracing_subscriber::fmt::try_init().ok();
+                    return Ok(());
+                }
+            };
+            app.manage(crate::tracing_init::HeldGuard(guard));
+
+            tracing::info!("setup: tracing subscriber initialized");
+
             let app_handle = app.handle().clone();
             let store: tauri::State<Arc<Store>> = app.state();
             let store_arc = store.inner().clone();
@@ -54,12 +69,12 @@ pub fn run() {
             let removed_emit_for_server = removed_emit.clone();
             app.manage(removed_emit);
 
-            eprintln!("[setup] spawning hook_server::start task");
+            tracing::info!("setup: spawning hook_server::start task");
             tauri::async_runtime::spawn(async move {
-                eprintln!("[setup] hook_server::start task entering");
+                tracing::info!("hook_server::start task entering");
                 match hook_server::start(store_arc, emit, removed_emit_for_server).await {
-                    Ok(handle) => eprintln!("[setup] hook_server started on port {}", handle.port),
-                    Err(e) => eprintln!("[setup] hook_server FAILED to start: {e:?}"),
+                    Ok(handle) => tracing::info!(port = handle.port, "hook_server started"),
+                    Err(e) => tracing::error!(error = ?e, "hook_server FAILED to start"),
                 }
             });
 

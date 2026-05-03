@@ -86,11 +86,11 @@ pub fn spawn_pty(
     let ready_for_thread = ready_flag.clone();
 
     thread::spawn(move || {
-        eprintln!("[pty] emitter thread start session={} (waiting for frontend ready)", session_id_for_thread);
+        tracing::info!(session = %session_id_for_thread, "emitter thread start (waiting for frontend ready)");
         while !ready_for_thread.load(Ordering::Acquire) {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        eprintln!("[pty] emitter thread frontend-ready, beginning byte pump session={}", session_id_for_thread);
+        tracing::info!(session = %session_id_for_thread, "emitter thread frontend-ready, beginning byte pump");
 
         let mut total_bytes: usize = 0;
         let mut chunks: usize = 0;
@@ -99,17 +99,22 @@ pub fn spawn_pty(
             chunks += 1;
             total_bytes += chunk.len();
             if chunks <= 3 || chunks.is_power_of_two() {
-                eprintln!(
-                    "[pty]   session={} chunk #{} ({} bytes, total {})",
-                    session_id_for_thread, chunks, chunk.len(), total_bytes
+                tracing::debug!(
+                    session = %session_id_for_thread,
+                    chunk = chunks,
+                    bytes = chunk.len(),
+                    total = total_bytes,
+                    "emitter chunk"
                 );
             }
             let _ = app_clone.emit(&pty_data_topic, &chunk);
         }
 
-        eprintln!(
-            "[pty] emitter thread EOF session={} total {} bytes in {} chunks",
-            session_id_for_thread, total_bytes, chunks
+        tracing::info!(
+            session = %session_id_for_thread,
+            total_bytes,
+            chunks,
+            "emitter thread EOF"
         );
 
         // 2. Reader closed (PTY EOF). Emit the existing pty:exit signal first.
@@ -303,11 +308,11 @@ pub fn mark_interrupt(
     state: tauri::State<'_, Arc<Store>>,
     session_id: String,
 ) -> Result<(), String> {
-    eprintln!("[mark_interrupt] session={}", session_id);
+    tracing::info!(session = %session_id, "mark_interrupt");
 
     let mut sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
     let Some(record) = sessions.get_mut(&session_id) else {
-        eprintln!("[mark_interrupt]   dropped: unknown session_id");
+        tracing::warn!(session = %session_id, "mark_interrupt dropped: unknown session_id");
         return Err(format!("unknown session_id: {session_id}"));
     };
 
@@ -315,7 +320,7 @@ pub fn mark_interrupt(
     let new_state = state_store::transition(record.state, HookEvent::UserInterrupt);
     record.state = new_state;
     record.last_event_at_ms = state_store::now_ms();
-    eprintln!("[mark_interrupt]   {:?} + UserInterrupt -> {:?}", prev_state, new_state);
+    tracing::info!(session = %session_id, prev = ?prev_state, new = ?new_state, "mark_interrupt transition");
 
     let change = StateChange {
         session_id: session_id.clone(),
@@ -339,7 +344,7 @@ pub fn mark_session_ready(
     let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
     if let Some(record) = sessions.get(&session_id) {
         record.ready.store(true, Ordering::Release);
-        eprintln!("[mark_session_ready] {}", session_id);
+        tracing::info!(session = %session_id, "mark_session_ready");
     } else {
         return Err(format!("unknown session_id: {session_id}"));
     }
