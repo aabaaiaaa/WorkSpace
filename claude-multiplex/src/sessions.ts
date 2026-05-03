@@ -128,6 +128,21 @@ export async function addSession(
     }
   });
 
+  // Hydrate from backend scrollback BEFORE subscribing to pty:data so:
+  //  - snapshot bytes are written into xterm first (correct visual order)
+  //  - then we listen so any new chunks appear after the snapshot
+  //  - then we mark_session_ready so the emitter thread starts pumping
+  // This mirrors the spawn-time race fix from Plan 3 (mark_session_ready
+  // gates the backend pump until listeners are wired).
+  try {
+    const snapshot: number[] = await invoke("get_scrollback", { sessionId: payload.session_id });
+    if (snapshot.length > 0) {
+      termHandle.term.write(new Uint8Array(snapshot));
+    }
+  } catch (e) {
+    console.warn("get_scrollback failed:", e);
+  }
+
   // Subscribe per-session listeners.
   const unlistenData = await listen<number[]>(
     `pty:data:${payload.session_id}`,
