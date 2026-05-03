@@ -220,6 +220,11 @@ fn settings_path() -> Result<PathBuf, String> {
     Ok(Path::new(&home).join(".claude").join("settings.json"))
 }
 
+fn home_dir_path() -> Result<PathBuf, String> {
+    let home = std::env::var("USERPROFILE").map_err(|_| "USERPROFILE not set".to_string())?;
+    Ok(PathBuf::from(home))
+}
+
 fn helper_exe_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     // In dev, the workspace target dir holds the binary; in prod, Tauri sidecar resolution returns it.
     // For Plan 2, fall back to a workspace-relative debug path when the resource path doesn't exist.
@@ -252,13 +257,15 @@ fn helper_exe_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 pub fn install_hooks(app: tauri::AppHandle) -> Result<(), String> {
     let s = settings_path()?;
     let h = helper_exe_path(&app)?;
-    settings_patcher::install(&s, &h).map_err(|e| format!("install: {e}"))
+    let home = home_dir_path()?;
+    settings_patcher::install(&s, &h, &home).map_err(|e| format!("install: {e}"))
 }
 
 #[tauri::command]
 pub fn uninstall_hooks() -> Result<(), String> {
     let s = settings_path()?;
-    settings_patcher::uninstall(&s).map_err(|e| format!("uninstall: {e}"))
+    let home = home_dir_path()?;
+    settings_patcher::uninstall(&s, &home).map_err(|e| format!("uninstall: {e}"))
 }
 
 #[tauri::command]
