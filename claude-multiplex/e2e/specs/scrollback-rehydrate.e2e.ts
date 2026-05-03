@@ -27,12 +27,16 @@ async function readActivePaneText(): Promise<string> {
 
 describe("scrollback rehydrate after WebView reload", () => {
   it("xterm content survives Ctrl+R reload via get_scrollback", async () => {
+    // Give WebView2 a brief moment before polling getUrl — without this, on
+    // some runs the WebView gets stuck reporting about:blank for the entire
+    // wait window even though the app is navigating in the background.
+    await wait(1500);
     await browser.waitUntil(
       async () => {
         const url = await browser.getUrl();
         return !url.startsWith("about:");
       },
-      { timeout: 15000, timeoutMsg: "expected page to navigate away from about:blank" },
+      { timeout: 30000, timeoutMsg: "expected page to navigate away from about:blank" },
     );
     await $("#spawn").waitForExist({ timeout: 10000 });
 

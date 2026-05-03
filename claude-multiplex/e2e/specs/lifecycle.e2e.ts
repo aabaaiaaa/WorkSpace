@@ -20,7 +20,7 @@ describe("session lifecycle (fade + remove)", () => {
     // We use cmd /c "echo hi & timeout 60" so it stays alive for the test
     // duration but exits cleanly when killed.
     await $("#cmd").setValue("cmd.exe");
-    await $("#args").setValue("/c timeout 60");
+    await $("#args").setValue("/c ping -n 60 -w 1000 127.0.0.1");
     await $("#cwd").setValue("C:\\Windows");
     await $("#spawn").click();
 
@@ -52,5 +52,14 @@ describe("session lifecycle (fade + remove)", () => {
       },
       { timeout: 5000, timeoutMsg: "row should be removed within 5s of fade start" },
     );
+
+    // Plan 4: also verify Job Object killed the entire tree — no orphan cmd.exe
+    // matching the spawn pattern started earlier.
+    const { execSync } = await import("node:child_process");
+    const out = execSync('tasklist /v /fo csv /fi "imagename eq cmd.exe"', { encoding: "utf8" });
+    const orphans = out
+      .split(/\r?\n/)
+      .filter(line => line.includes("ping") && line.includes("60"));
+    expect(orphans.length, `unexpected orphan cmd.exe processes: ${orphans}`).to.equal(0);
   });
 });
