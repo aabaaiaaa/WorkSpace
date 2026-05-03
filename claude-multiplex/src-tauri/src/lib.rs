@@ -26,7 +26,6 @@ pub fn run() {
             commands::pty_kill,
             commands::install_hooks,
             commands::uninstall_hooks,
-            commands::verify_hooks,
             commands::hooks_health,
             commands::mark_interrupt,
             commands::list_sessions,

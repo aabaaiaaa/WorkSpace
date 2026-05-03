@@ -269,21 +269,15 @@ pub fn uninstall_hooks() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn verify_hooks(app: tauri::AppHandle) -> Result<String, String> {
+pub fn hooks_health(app: tauri::AppHandle) -> Result<String, String> {
     let s = settings_path()?;
     let h = helper_exe_path(&app)?;
     let result = settings_patcher::verify(&s, &h).map_err(|e| format!("verify: {e}"))?;
-    // TODO(plan-3): surface `Drifted { details }` so the consent UI can show what drifted.
     Ok(match result {
         HookHealth::Healthy => "healthy".into(),
         HookHealth::Missing => "missing".into(),
         HookHealth::Drifted { .. } => "drifted".into(),
     })
-}
-
-#[tauri::command]
-pub fn hooks_health(app: tauri::AppHandle) -> Result<String, String> {
-    verify_hooks(app)
 }
 
 /// Frontend-driven event: user pressed Esc to interrupt while Claude was
