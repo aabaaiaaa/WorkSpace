@@ -18,7 +18,7 @@ describe("list_sessions hydration after WebView reload", () => {
 
     // Spawn two sessions.
     await $("#cmd").setValue("cmd.exe");
-    await $("#args").setValue("/c timeout 120");
+    await $("#args").setValue("/c ping -n 120 -w 1000 127.0.0.1");
     await $("#cwd").setValue("C:\\Windows");
     await $("#spawn").click();
     await wait(500);
@@ -49,5 +49,16 @@ describe("list_sessions hydration after WebView reload", () => {
     }
 
     expect(idsAfter.sort()).to.deep.equal(idsBefore.sort());
+
+    // Plan 4: list_sessions returns SessionRecord.name (cwd basename), not the
+    // 8-char session_id slice. Verify the row text matches the cwd basename.
+    for (const row of rowsAfter) {
+      const id = (await row.getAttribute("data-session-id")) ?? "";
+      const nameEl = await row.$(".row-name");
+      const text = await nameEl.getText();
+      // We spawned with cwds C:\Windows and C:\Windows\System32 — basenames are
+      // "Windows" and "System32".
+      expect(text).to.match(/^(Windows|System32)$/, `row ${id} name was "${text}"`);
+    }
   });
 });
