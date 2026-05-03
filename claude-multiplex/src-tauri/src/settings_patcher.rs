@@ -66,28 +66,40 @@ pub fn install(settings_path: &Path, helper_path: &Path, home_dir: &Path) -> Res
         json!({})
     };
 
-    let hooks_obj = value
-        .as_object_mut()
-        .ok_or_else(|| anyhow!("settings.json root is not an object"))?
-        .entry("hooks")
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-        .ok_or_else(|| anyhow!("settings.json /hooks is not an object"))?
-        as *mut serde_json::Map<String, Value>;
-    let hooks_obj = unsafe { &mut *hooks_obj };
+    // Ensure /hooks exists as an object.
+    if !value.is_object() {
+        return Err(anyhow!("settings.json root is not an object"));
+    }
+    if value.get("hooks").is_none() {
+        value
+            .as_object_mut()
+            .unwrap()
+            .insert("hooks".to_string(), json!({}));
+    }
+    if !value
+        .pointer("/hooks")
+        .map(|v| v.is_object())
+        .unwrap_or(false)
+    {
+        return Err(anyhow!("settings.json /hooks is not an object"));
+    }
 
     for event in HOOK_EVENTS {
         let cmd = expected_command(helper_path, event);
         let our_entry = json!({ "matcher": "", "hooks": [{ "type": "command", "command": cmd }] });
 
-        // Get-or-create the per-event array, then filter out any pre-existing
-        // entries of ours (idempotency / drift cleanup) and append fresh.
-        // This preserves entries other tools may have registered against the
-        // same event — a pure replace would silently clobber them.
-        let arr = hooks_obj
-            .entry(event.to_string())
-            .or_insert_with(|| json!([]))
-            .as_array_mut()
+        let event_pointer = format!("/hooks/{event}");
+        if value.pointer(&event_pointer).is_none() {
+            // Create empty array under /hooks/<event>.
+            value
+                .pointer_mut("/hooks")
+                .and_then(|h| h.as_object_mut())
+                .unwrap()
+                .insert((*event).to_string(), json!([]));
+        }
+        let arr = value
+            .pointer_mut(&event_pointer)
+            .and_then(|v| v.as_array_mut())
             .ok_or_else(|| anyhow!("settings.json /hooks/{event} is not an array"))?;
         arr.retain(|e| !is_ours(e));
         arr.push(our_entry);
