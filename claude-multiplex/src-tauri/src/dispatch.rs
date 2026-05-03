@@ -1,0 +1,140 @@
+//! Dispatch helper: extracts the "lock store, run state-machine transition,
+//! emit StateChange, schedule_removal on Closed/Error" block that today
+//! lives triplicated in hook_server::handle_hook, commands::mark_interrupt,
+//! and commands::pty_kill.
+
+use crate::hook_server::{EmitFn, StateChange};
+use crate::lifecycle::{self, RemovedEmit};
+use crate::state_store::{self, HookEvent, State, Store};
+use std::sync::Arc;
+
+pub fn dispatch_event(
+    store: &Arc<Store>,
+    session_id: &str,
+    event: HookEvent,
+    claude_session_id_override: Option<String>,
+    emit: &EmitFn,
+    removed_emit: &RemovedEmit,
+) -> Option<StateChange> {
+    let mut sessions = store.sessions.lock().expect("store mutex");
+    let record = sessions.get_mut(session_id)?;
+    let new_state = state_store::transition(record.state, event);
+    record.state = new_state;
+    record.last_event_at_ms = state_store::now_ms();
+    if record.claude_session_id.is_none() {
+        if let Some(cs) = claude_session_id_override {
+            record.claude_session_id = Some(cs);
+        }
+    }
+    let change = StateChange {
+        session_id: session_id.to_string(),
+        state: new_state,
+        claude_session_id: record.claude_session_id.clone(),
+    };
+    drop(sessions);
+    emit(change.clone());
+
+    if matches!(new_state, State::Closed | State::Error) {
+        lifecycle::schedule_removal(store.clone(), removed_emit.clone(), session_id.to_string());
+    }
+    Some(change)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pty;
+    use crate::state_store::SessionRecord;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Mutex;
+
+    fn placeholder_record() -> SessionRecord {
+        let (pty_session, _rx) = pty::spawn(
+            "cmd.exe",
+            &["/c", "timeout", "30"],
+            ".",
+            &[],
+            80,
+            24,
+        )
+        .expect("placeholder PTY");
+        SessionRecord {
+            state: State::Idle,
+            last_event_at_ms: state_store::now_ms(),
+            claude_session_id: None,
+            pty: pty_session,
+            ready: Arc::new(AtomicBool::new(true)),
+        }
+    }
+
+    #[test]
+    fn dispatch_unknown_session_returns_none() {
+        let store = Arc::new(Store::new());
+        let emit: EmitFn = Arc::new(|_change| {});
+        let removed_emit: RemovedEmit = Arc::new(|_id| {});
+        let result = dispatch_event(
+            &store,
+            "ghost",
+            HookEvent::Stop,
+            None,
+            &emit,
+            &removed_emit,
+        );
+        assert!(result.is_none());
+    }
+
+    #[test]
+    fn dispatch_emits_state_change_on_known_session() {
+        let store = Arc::new(Store::new());
+        store.sessions.lock().unwrap().insert("s1".to_string(), placeholder_record());
+
+        let recorded: Arc<Mutex<Vec<StateChange>>> = Arc::new(Mutex::new(Vec::new()));
+        let recorded_clone = recorded.clone();
+        let emit: EmitFn = Arc::new(move |c| recorded_clone.lock().unwrap().push(c));
+        let removed_emit: RemovedEmit = Arc::new(|_id| {});
+
+        let result = dispatch_event(
+            &store,
+            "s1",
+            HookEvent::UserPromptSubmit,
+            None,
+            &emit,
+            &removed_emit,
+        );
+        assert!(result.is_some());
+        assert_eq!(result.unwrap().state, State::Processing);
+        assert_eq!(recorded.lock().unwrap().len(), 1);
+
+        // Cleanup
+        let removed = store.sessions.lock().unwrap().remove("s1");
+        if let Some(rec) = removed {
+            let _ = rec.pty.kill();
+        }
+    }
+
+    #[test]
+    fn dispatch_schedules_removal_on_closed() {
+        let store = Arc::new(Store::new());
+        store.sessions.lock().unwrap().insert("s1".to_string(), placeholder_record());
+
+        let removed_calls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let removed_clone = removed_calls.clone();
+        let emit: EmitFn = Arc::new(|_c| {});
+        let removed_emit: RemovedEmit = Arc::new(move |id| {
+            removed_clone.lock().unwrap().push(id.to_string());
+        });
+
+        let _ = dispatch_event(
+            &store,
+            "s1",
+            HookEvent::SessionEnd,
+            None,
+            &emit,
+            &removed_emit,
+        );
+
+        // schedule_removal fires after 3s; wait for it.
+        std::thread::sleep(std::time::Duration::from_millis(3500));
+        assert_eq!(*removed_calls.lock().unwrap(), vec!["s1".to_string()]);
+    }
+}

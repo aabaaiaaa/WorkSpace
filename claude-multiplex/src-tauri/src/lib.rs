@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod dispatch;
 pub mod hook_server;
 pub mod job_object;
 pub mod lifecycle;
