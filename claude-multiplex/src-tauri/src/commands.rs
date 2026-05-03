@@ -1,5 +1,4 @@
 use crate::hook_server::StateChange;
-use crate::job_object::JobHandle;
 use crate::lifecycle::{self, RemovedEmit};
 use crate::pty;
 use crate::scrollback::{ScrollbackBuffer, DEFAULT_CAP};
@@ -31,8 +30,17 @@ pub fn spawn_pty(
     let mut env_with_id: Vec<(String, String)> = env.clone();
     env_with_id.push(("CLAUDE_MULTIPLEX_SESSION_ID".to_string(), session_id.clone()));
 
-    let (session, rx) = pty::spawn(&cmd, &args_ref, &cwd, &env_with_id, cols, rows)
-        .map_err(|e| format!("spawn failed: {e}"))?;
+    let scrollback = Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP)));
+    let (session, rx, job) = pty::spawn(
+        &cmd,
+        &args_ref,
+        &cwd,
+        &env_with_id,
+        cols,
+        rows,
+        scrollback.clone(),
+    )
+    .map_err(|e| format!("spawn failed: {e}"))?;
 
     // Single timestamp shared between the SessionRecord and the session:added
     // payload so the frontend's SessionEntry and the rehydrated value from
@@ -40,6 +48,7 @@ pub fn spawn_pty(
     let spawn_ts = state_store::now_ms();
 
     let ready_flag = Arc::new(AtomicBool::new(false));
+    let session_name = cwd_basename(&cwd);
 
     state
         .sessions
@@ -51,15 +60,15 @@ pub fn spawn_pty(
             claude_session_id: None,
             pty: session,
             ready: ready_flag.clone(),
-            job: JobHandle::new().expect("placeholder job - T10 will replace with PTY-attached job"),
-            scrollback: Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP))),
-            name: cwd_basename(&cwd),
+            job,
+            scrollback: scrollback.clone(),
+            name: session_name.clone(),
         });
 
     // session:added — frontend creates a SessionEntry for this session.
     let info = SessionInfo {
         session_id: session_id.clone(),
-        name: cwd_basename(&cwd),
+        name: session_name.clone(),
         state: State::Spawning,
         claude_session_id: None,
         last_event_at_ms: spawn_ts,

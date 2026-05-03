@@ -5,6 +5,9 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use crate::job_object::JobHandle;
+use crate::scrollback::ScrollbackBuffer;
+
 pub struct PtySession {
     master: Arc<Mutex<Box<dyn MasterPty + Send>>>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
@@ -18,7 +21,8 @@ pub fn spawn(
     env: &[(String, String)],
     cols: u16,
     rows: u16,
-) -> Result<(PtySession, Receiver<Vec<u8>>)> {
+    scrollback: Arc<Mutex<ScrollbackBuffer>>,
+) -> Result<(PtySession, Receiver<Vec<u8>>, JobHandle)> {
     let pty_system = native_pty_system();
     let pair = pty_system.openpty(PtySize {
         rows,
@@ -41,6 +45,16 @@ pub fn spawn(
     let child = pair.slave.spawn_command(command)?;
     drop(pair.slave); // closes the slave end on the parent side
 
+    // Acquire the child's PID and bind it to a fresh JobHandle BEFORE the
+    // child has a chance to spawn descendants. KILL_ON_JOB_CLOSE then
+    // ensures dropping the JobHandle (or terminate()) tears down the entire
+    // process tree atomically.
+    let pid = child
+        .process_id()
+        .ok_or_else(|| anyhow::anyhow!("could not get PTY child PID"))?;
+    let job = JobHandle::new()?;
+    job.assign_pid(pid)?;
+
     let writer = pair.master.take_writer()?;
     let mut reader = pair.master.try_clone_reader()?;
     let master_box = pair.master;
@@ -52,7 +66,14 @@ pub fn spawn(
             match reader.read(&mut buf) {
                 Ok(0) => break, // EOF
                 Ok(n) => {
-                    if tx.send(buf[..n].to_vec()).is_err() {
+                    let chunk = buf[..n].to_vec();
+                    // Capture into scrollback BEFORE the channel send so a slow
+                    // receiver (or one that drops the channel) doesn't lose the
+                    // bytes from the snapshot history.
+                    if let Ok(mut sb) = scrollback.lock() {
+                        sb.push(&chunk);
+                    }
+                    if tx.send(chunk).is_err() {
                         break; // receiver dropped
                     }
                 }
@@ -68,6 +89,7 @@ pub fn spawn(
             child: Arc::new(Mutex::new(child)),
         },
         rx,
+        job,
     ))
 }
 
@@ -110,13 +132,23 @@ impl PtySession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scrollback::DEFAULT_CAP;
     use std::time::Duration;
 
     #[test]
     #[cfg(windows)]
     fn spawn_cmd_echo_emits_hello() {
-        let (session, rx) = spawn("cmd.exe", &["/c", "echo hello"], ".", &[], 80, 24)
-            .expect("spawn cmd");
+        let scrollback = Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP)));
+        let (session, rx, _job) = spawn(
+            "cmd.exe",
+            &["/c", "echo hello"],
+            ".",
+            &[],
+            80,
+            24,
+            scrollback,
+        )
+        .expect("spawn cmd");
         // ConPTY emits a Device Status Report query (`\x1b[6n`) at startup
         // and blocks the child until it receives a cursor-position reply.
         // A real terminal emulator (xterm.js in the app) responds
@@ -149,13 +181,15 @@ mod tests {
     #[cfg(windows)]
     fn child_exit_code_captured() {
         // Spawn a process that exits with a known non-zero code.
-        let (session, rx) = spawn(
+        let scrollback = Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP)));
+        let (session, rx, _job) = spawn(
             "cmd.exe",
             &["/c", "exit 7"],
             ".",
             &[],
             80,
             24,
+            scrollback,
         )
         .expect("spawn cmd /c exit 7");
 

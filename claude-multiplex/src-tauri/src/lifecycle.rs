@@ -35,7 +35,6 @@ pub fn schedule_removal(store: Arc<Store>, emit: RemovedEmit, session_id: String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::job_object::JobHandle;
     use crate::scrollback::{ScrollbackBuffer, DEFAULT_CAP};
     use crate::state_store::{SessionRecord, State, Store};
     use std::sync::Mutex;
@@ -43,13 +42,15 @@ mod tests {
     #[tokio::test]
     async fn removal_timer_fires_and_calls_emit() {
         // Spawn a real (cheap) PTY so SessionRecord has a valid pty field.
-        let (pty_session, _rx) = crate::pty::spawn(
+        let scrollback = Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP)));
+        let (pty_session, _rx, job) = crate::pty::spawn(
             "cmd.exe",
             &["/c", "timeout", "30"],
             ".",
             &[],
             80,
             24,
+            scrollback.clone(),
         )
         .expect("spawn placeholder PTY");
 
@@ -63,8 +64,8 @@ mod tests {
                 claude_session_id: None,
                 pty: pty_session,
                 ready: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
-                job: JobHandle::new().expect("job"),
-                scrollback: Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP))),
+                job,
+                scrollback,
                 name: "placeholder".to_string(),
             },
         );

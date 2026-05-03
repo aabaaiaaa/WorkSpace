@@ -43,7 +43,6 @@ pub fn dispatch_event(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::job_object::JobHandle;
     use crate::pty;
     use crate::scrollback::{ScrollbackBuffer, DEFAULT_CAP};
     use crate::state_store::SessionRecord;
@@ -51,13 +50,15 @@ mod tests {
     use std::sync::Mutex;
 
     fn placeholder_record() -> SessionRecord {
-        let (pty_session, _rx) = pty::spawn(
+        let scrollback = Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP)));
+        let (pty_session, _rx, job) = pty::spawn(
             "cmd.exe",
             &["/c", "timeout", "30"],
             ".",
             &[],
             80,
             24,
+            scrollback.clone(),
         )
         .expect("placeholder PTY");
         SessionRecord {
@@ -66,8 +67,8 @@ mod tests {
             claude_session_id: None,
             pty: pty_session,
             ready: Arc::new(AtomicBool::new(true)),
-            job: JobHandle::new().expect("job"),
-            scrollback: Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP))),
+            job,
+            scrollback,
             name: "placeholder".to_string(),
         }
     }
