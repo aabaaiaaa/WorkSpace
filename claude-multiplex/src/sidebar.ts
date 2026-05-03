@@ -1,4 +1,4 @@
-import { getAllSessions, getActiveSessionId, setActiveSession } from "./sessions";
+import { getAllSessions, getActiveSessionId, setActiveSession, type SessionEntry } from "./sessions";
 
 const STATE_TITLES: Record<string, string> = {
   spawning: "starting",
@@ -10,58 +10,111 @@ const STATE_TITLES: Record<string, string> = {
   error: "exited with error",
 };
 
-export function renderSidebar(): void {
+const rowEls = new Map<string, HTMLElement>();
+
+function buildRow(session: SessionEntry): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "session-row";
+  row.dataset.sessionId = session.sessionId;
+  // Unique-per-creation token so tests can verify row identity is preserved
+  // across state changes (in-place update vs full repaint).
+  row.dataset.uniq = crypto.randomUUID();
+  row.addEventListener("click", () => setActiveSession(session.sessionId));
+
+  const line1 = document.createElement("div");
+  line1.className = "row-line-1";
+
+  const dot = document.createElement("span");
+  dot.className = `row-dot state-${session.lastState}`;
+  line1.appendChild(dot);
+
+  const name = document.createElement("span");
+  name.className = "row-name";
+  name.textContent = session.name;
+  line1.appendChild(name);
+
+  const time = document.createElement("span");
+  time.className = "row-time";
+  time.textContent = formatTimeSince(Date.now() - session.lastEventAtMs);
+  line1.appendChild(time);
+
+  row.appendChild(line1);
+
+  const statusText = document.createElement("div");
+  statusText.className = "row-status-text";
+  statusText.textContent = STATE_TITLES[session.lastState] ?? session.lastState;
+  row.appendChild(statusText);
+
+  return row;
+}
+
+function applyState(row: HTMLElement, session: SessionEntry, active: string | null) {
+  const dot = row.querySelector(".row-dot")!;
+  dot.className = `row-dot state-${session.lastState}`;
+
+  const statusText = row.querySelector(".row-status-text")!;
+  statusText.textContent = STATE_TITLES[session.lastState] ?? session.lastState;
+
+  const time = row.querySelector(".row-time")!;
+  time.textContent = formatTimeSince(Date.now() - session.lastEventAtMs);
+
+  if (session.sessionId === active) row.classList.add("active");
+  else row.classList.remove("active");
+
+  if (session.lastState === "closed" || session.lastState === "error") {
+    requestAnimationFrame(() => row.classList.add("fading"));
+  }
+}
+
+export function addSessionRow(session: SessionEntry): void {
   const list = document.getElementById("session-list");
   if (!list) return;
+  const row = buildRow(session);
+  rowEls.set(session.sessionId, row);
+  list.appendChild(row);
+  applyState(row, session, getActiveSessionId());
+}
 
-  // Clear and rebuild. Per Plan 3 spec section 9 open question — full repaint
-  // is fine at small N; switch to per-row updates if jank shows up at large N.
-  list.innerHTML = "";
+export function updateSessionRow(session: SessionEntry): void {
+  const row = rowEls.get(session.sessionId);
+  if (!row) return;
+  applyState(row, session, getActiveSessionId());
+}
 
+export function removeSessionRow(sessionId: string): void {
+  const row = rowEls.get(sessionId);
+  if (!row) return;
+  row.remove();
+  rowEls.delete(sessionId);
+}
+
+export function refreshActiveHighlight(): void {
+  // After setActiveSession, the two affected rows need their .active class updated.
   const active = getActiveSessionId();
+  for (const [id, row] of rowEls) {
+    if (id === active) row.classList.add("active");
+    else row.classList.remove("active");
+  }
+}
+
+export function tickTimes(): void {
+  // Periodic refresh of the "12s ago" labels — touches only the .row-time text.
   const now = Date.now();
-
   for (const session of getAllSessions()) {
-    const row = document.createElement("div");
-    row.className = "session-row";
-    row.dataset.sessionId = session.sessionId;
-    if (session.sessionId === active) {
-      row.classList.add("active");
-    }
-    if (session.lastState === "closed" || session.lastState === "error") {
-      // Add `.fading` on the next animation frame so the CSS opacity transition
-      // sees the change (1 → 0) rather than starting at 0 with no animation.
-      requestAnimationFrame(() => row.classList.add("fading"));
-    }
-    row.addEventListener("click", () => {
-      setActiveSession(session.sessionId);
-    });
-
-    const line1 = document.createElement("div");
-    line1.className = "row-line-1";
-
-    const dot = document.createElement("span");
-    dot.className = `row-dot state-${session.lastState}`;
-    line1.appendChild(dot);
-
-    const name = document.createElement("span");
-    name.className = "row-name";
-    name.textContent = session.name;
-    line1.appendChild(name);
-
-    const time = document.createElement("span");
-    time.className = "row-time";
+    const row = rowEls.get(session.sessionId);
+    if (!row) continue;
+    const time = row.querySelector(".row-time")!;
     time.textContent = formatTimeSince(now - session.lastEventAtMs);
-    line1.appendChild(time);
+  }
+}
 
-    row.appendChild(line1);
-
-    const statusText = document.createElement("div");
-    statusText.className = "row-status-text";
-    statusText.textContent = STATE_TITLES[session.lastState] ?? session.lastState;
-    row.appendChild(statusText);
-
-    list.appendChild(row);
+export function hydrateSidebar(): void {
+  const list = document.getElementById("session-list");
+  if (!list) return;
+  list.innerHTML = "";
+  rowEls.clear();
+  for (const session of getAllSessions()) {
+    addSessionRow(session);
   }
 }
 

@@ -2,6 +2,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { mountTerminal, TerminalHandle } from "./terminal";
+import {
+  addSessionRow,
+  updateSessionRow,
+  removeSessionRow,
+  refreshActiveHighlight,
+} from "./sidebar";
 
 export interface SessionAddedPayload {
   session_id: string;
@@ -29,12 +35,6 @@ export interface SessionEntry {
 
 const sessions = new Map<string, SessionEntry>();
 let activeSessionId: string | null = null;
-
-// Callback invoked whenever the session list, an entry's state, or active
-// session changes. main.ts wires this to sidebar.renderSidebar() so the sidebar
-// stays in sync with sessions.ts as the source of truth.
-let onChange: () => void = () => {};
-export function setOnChange(cb: () => void) { onChange = cb; }
 
 export function getAllSessions(): SessionEntry[] {
   return [...sessions.values()].sort((a, b) => b.lastEventAtMs - a.lastEventAtMs);
@@ -151,7 +151,7 @@ export async function addSession(
       entry.lastState = e.payload.state;
       entry.claudeSessionId = e.payload.claude_session_id;
       entry.lastEventAtMs = Date.now();
-      onChange();
+      updateSessionRow(entry);
     },
   );
 
@@ -167,6 +167,7 @@ export async function addSession(
     unlistens: { data: unlistenData, exit: unlistenExit, state: unlistenState },
   };
   sessions.set(payload.session_id, entry);
+  addSessionRow(entry);
 
   // Tell the backend the frontend listeners are ready. The emitter thread
   // is currently spin-waiting on this flag before it pumps PTY bytes; until
@@ -179,7 +180,6 @@ export async function addSession(
   }
 
   setActiveSession(payload.session_id);
-  onChange();
 }
 
 export function setActiveSession(sessionId: string | null): void {
@@ -200,7 +200,7 @@ export function setActiveSession(sessionId: string | null): void {
     }
   }
 
-  onChange();
+  refreshActiveHighlight();
 }
 
 export function removeSession(sessionId: string): void {
@@ -213,13 +213,12 @@ export function removeSession(sessionId: string): void {
   entry.termHandle.term.dispose();
   entry.paneEl.remove();
   sessions.delete(sessionId);
+  removeSessionRow(sessionId);
 
   if (activeSessionId === sessionId) {
     // Switch to most-recently-active surviving session, or null if none left.
     const survivors = getAllSessions();
     setActiveSession(survivors.length > 0 ? survivors[0].sessionId : null);
-  } else {
-    onChange();
   }
 }
 
