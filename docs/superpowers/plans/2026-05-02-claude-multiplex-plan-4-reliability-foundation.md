@@ -6,7 +6,7 @@
 
 **Architecture:** Four new isolated Rust modules (`job_object`, `scrollback`, `dispatch`, `tracing_init`), a new `name`/`job`/`scrollback` triplet on `SessionRecord`, refactored frontend `sidebar.ts` keyed by `Map<sessionId, HTMLElement>`, scrollback hydrate inserted into the existing `mark_session_ready` handshake.
 
-**Tech Stack:** `windows-sys` v0.59 (Job Objects), `tracing-subscriber` + `tracing-appender` (structured logging), `VecDeque<u8>` (ring buffer). All other deps already present.
+**Tech Stack:** `windows-sys` v0.59 with features `Win32_Foundation` + `Win32_Security` + `Win32_System_JobObjects` + `Win32_System_Threading` (Job Objects), `tracing-subscriber` + `tracing-appender` (structured logging), `VecDeque<u8>` (ring buffer). All other deps already present.
 
 **Spec:** `docs/superpowers/specs/2026-05-02-claude-multiplex-plan-4-reliability-foundation.md`
 
@@ -31,7 +31,7 @@ Append to the `[dependencies]` section (after `subtle = "2"`):
 ```toml
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing-appender = "0.2"
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
 ```
 
 - [ ] **Step 3: Verify cargo resolves**
@@ -216,8 +216,11 @@ fn proc_alive(pid: u32) -> bool {
 
 #[test]
 fn terminate_kills_assigned_child() {
+    // Use ping as a long-lived sleep substitute. `timeout.exe` checks for a
+    // console stdin and exits immediately under Stdio::null() — ping just
+    // busy-waits between echoes regardless of stdin.
     let mut child = Command::new("cmd.exe")
-        .args(["/c", "timeout", "60"])
+        .args(["/c", "ping", "-n", "60", "-w", "1000", "127.0.0.1"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -235,7 +238,7 @@ fn terminate_kills_assigned_child() {
 #[test]
 fn drop_kills_assigned_child_via_kill_on_close() {
     let mut child = Command::new("cmd.exe")
-        .args(["/c", "timeout", "60"])
+        .args(["/c", "ping", "-n", "60", "-w", "1000", "127.0.0.1"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
