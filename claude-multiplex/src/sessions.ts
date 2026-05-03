@@ -65,6 +65,10 @@ export async function addSession(
   panesContainer.appendChild(paneEl);
 
   const termHandle = mountTerminal(paneEl);
+  // Expose the terminal handle on the pane element so e2e tests can read
+  // the buffer (xterm's WebGL renderer paints to a canvas, leaving the
+  // .xterm-rows DOM empty — there is no other way to inspect rendered text).
+  (paneEl as unknown as { __cmxTerm: typeof termHandle.term }).__cmxTerm = termHandle.term;
 
   // Clipboard wiring per session (xterm intercepts Ctrl+V/Ctrl+C in WebView2;
   // route through Tauri clipboard plugin). Also Esc on Processing/Attention
