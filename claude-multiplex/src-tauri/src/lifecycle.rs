@@ -28,6 +28,12 @@ pub fn schedule_removal(store: Arc<Store>, emit: RemovedEmit, session_id: String
             .lock()
             .map(|mut sessions| sessions.remove(&session_id).is_some())
             .unwrap_or(false);
+        // Defensive: dispatch_event already deleted the file when state went
+        // Closed/Error, but a crash window between dispatch and timer fire
+        // would leave the file around. Idempotent — no-op if already gone.
+        if let Err(e) = crate::persistence::delete(&session_id) {
+            tracing::warn!(error = ?e, session = %session_id, "persistence::delete in schedule_removal failed");
+        }
         emit(&session_id);
     });
 }
