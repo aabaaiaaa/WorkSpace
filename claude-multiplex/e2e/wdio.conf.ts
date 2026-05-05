@@ -59,6 +59,26 @@ export const config: WebdriverIO.Config = {
       } catch {
         // process wasn't running — that's fine
       }
+
+      // WebView2 leaves a Default/LOCK file when killed mid-run. The file
+      // blocks WebView2 startup on subsequent runs, hanging the suite.
+      // Per-database LOCKs under Default/<dbname>/LOCK are normal LevelDB
+      // locks and must NOT be touched.
+      const lockPath = path.join(
+        process.env["LOCALAPPDATA"] ?? "",
+        "com.claudemultiplex.app",
+        "EBWebView",
+        "Default",
+        "LOCK",
+      );
+      try {
+        fs.unlinkSync(lockPath);
+        console.log(`[wdio.onPrepare] removed stale WebView2 LOCK: ${lockPath}`);
+      } catch (e: unknown) {
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
+          console.warn(`[wdio.onPrepare] LOCK cleanup failed:`, e);
+        }
+      }
     }
 
     // On Windows, cargo may not be on the PATH inherited by cmd.exe.
