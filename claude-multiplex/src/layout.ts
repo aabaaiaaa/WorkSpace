@@ -6,9 +6,6 @@ import { openSlotPicker, type SlotCandidate } from "./modals/slot_picker";
 // SessionEntry is referenced by helpers in T16/T17; suppress unused-locals
 // errors until those tasks land.
 void (null as unknown as SessionEntry);
-// openSlotPicker is used in T16 (assignSessionToSlot); referenced here to
-// keep the import live.
-void openSlotPicker;
 
 export type LayoutMode = "auto" | "fixed_1x2" | "fixed_2x2" | "fixed_3x3";
 
@@ -181,9 +178,74 @@ function escapeHtml(s: string): string {
 }
 
 function renderFixed(): void {
-  // gridClassForMode is used here in T16; reference it now to keep it live.
-  void gridClassForMode;
-  // Implemented in Task 16
+  if (!panesContainer) return;
+  const slotCount = slotsForMode(state.mode);
+  while (state.assignments.length < slotCount) state.assignments.push(null);
+  state.assignments.length = slotCount;
+  panesContainer.className = `panes ${gridClassForMode(state.mode)}`;
+  reconcileSlots();
+}
+
+function reconcileSlots(): void {
+  if (!panesContainer) return;
+  panesContainer.innerHTML = "";
+  state.assignments.forEach((sessionId, idx) => {
+    if (sessionId) {
+      const entry = findSession(sessionId);
+      if (!entry) {
+        // Stale assignment — clear and render an empty slot.
+        state.assignments[idx] = null;
+        panesContainer!.appendChild(buildEmptySlot(idx));
+        persistLayout();
+        return;
+      }
+      let pane: HTMLDivElement | null = entry.paneEl;
+      if (!pane) {
+        pane = createResumablePanePlaceholder(entry);
+        entry.paneEl = pane;
+      }
+      pane.style.display = ""; // Plan 6: layout owns visibility (clears Plan 5's display:none)
+      panesContainer!.appendChild(pane);
+      if (entry.termHandle) entry.termHandle.fit.fit();
+    } else {
+      panesContainer!.appendChild(buildEmptySlot(idx));
+    }
+  });
+  applyFocusBorder();
+}
+
+function buildEmptySlot(slotIdx: number): HTMLDivElement {
+  const slot = document.createElement("div");
+  slot.className = "pane empty";
+  slot.dataset.slotIdx = String(slotIdx);
+  const candidates = unassignedSessions();
+  if (candidates.length === 0) {
+    slot.classList.add("disabled");
+    slot.innerHTML = `
+      <div class="empty-content">
+        <div class="empty-hint">＋ Empty slot</div>
+        <div class="empty-detail">No unassigned sessions</div>
+      </div>
+    `;
+  } else {
+    slot.innerHTML = `
+      <div class="empty-content">
+        <div class="empty-hint">＋ Click to assign a session</div>
+        <div class="empty-detail">${candidates.length} session(s) available</div>
+      </div>
+    `;
+    slot.addEventListener("click", () => handleEmptySlotClick(slotIdx));
+  }
+  return slot;
+}
+
+async function handleEmptySlotClick(slotIdx: number): Promise<void> {
+  const candidates = unassignedSessions();
+  if (candidates.length === 0) return;
+  const picked = await openSlotPicker(slotIdx, candidates);
+  if (picked) {
+    assignSessionToSlot(picked, slotIdx);
+  }
 }
 
 // Stubs for downstream tasks.
@@ -211,8 +273,17 @@ export function focusPane(_sessionId: string): void {
   // Implemented in Task 19
 }
 
-export function assignSessionToSlot(_sessionId: string, _slotIdx: number): void {
-  // Implemented in Task 16
+export function assignSessionToSlot(sessionId: string, slotIdx: number): void {
+  if (state.mode === "auto") return;
+  if (slotIdx < 0 || slotIdx >= state.assignments.length) return;
+  // If the session is already assigned to another slot, clear that one.
+  const existingIdx = state.assignments.indexOf(sessionId);
+  if (existingIdx >= 0 && existingIdx !== slotIdx) {
+    state.assignments[existingIdx] = null;
+  }
+  state.assignments[slotIdx] = sessionId;
+  rerender();
+  persistLayout();
 }
 
 // Helpers used by later tasks.

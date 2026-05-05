@@ -237,3 +237,31 @@ html, body {
   background: #3a2222;
   color: #d77;
 }
+
+.pane.empty {
+  background: #1a1a1a;
+  border: 1px dashed #444;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-family: system-ui, sans-serif;
+}
+.pane.empty.disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.pane.empty:hover:not(.disabled) {
+  background: #222;
+  border-color: #555;
+}
+.pane.empty .empty-hint {
+  font-size: 12px;
+  color: #888;
+}
+.pane.empty .empty-detail {
+  font-size: 11px;
+  color: #666;
+  margin-top: 4px;
+}
