@@ -4,6 +4,7 @@ pub mod hook_server;
 pub mod job_object;
 pub mod lifecycle;
 pub mod paths;
+pub mod persistence;
 pub mod pty;
 pub mod scrollback;
 pub mod settings_patcher;

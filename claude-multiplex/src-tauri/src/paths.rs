@@ -48,6 +48,13 @@ pub fn log_dir() -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Returns %LOCALAPPDATA%\ClaudeMultiplex\sessions (creating it if needed).
+pub fn persistence_dir() -> Result<PathBuf> {
+    let path = local_app_dir()?.join("sessions");
+    std::fs::create_dir_all(&path)?;
+    Ok(path)
+}
+
 pub fn write_runtime_json(rt: &RuntimeJson) -> Result<()> {
     let path = runtime_json_path()?;
     let json = serde_json::to_string(rt)?;
@@ -86,5 +93,12 @@ mod tests {
         let path = log_dir().expect("resolves");
         assert!(path.is_dir(), "expected directory: {}", path.display());
         assert!(path.ends_with("logs"));
+    }
+
+    #[test]
+    fn persistence_dir_creates_sessions_subdirectory() {
+        let path = persistence_dir().expect("resolves");
+        assert!(path.is_dir(), "expected directory: {}", path.display());
+        assert!(path.ends_with("sessions"));
     }
 }
