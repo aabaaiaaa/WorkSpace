@@ -42,6 +42,13 @@ pub fn spawn_pty(
     )
     .map_err(|e| format!("spawn failed: {e}"))?;
 
+    // Capture PID + clone the JobHandle Arc before the session moves into the
+    // SessionRecord literal below — the watcher thread needs both.
+    let child_pid = session
+        .pid()
+        .ok_or_else(|| "could not capture child PID for watcher".to_string())?;
+    let job_for_watcher = Arc::clone(&job);
+
     // Single timestamp shared between the SessionRecord and the session:added
     // payload so the frontend's SessionEntry and the rehydrated value from
     // list_sessions match exactly.
@@ -75,6 +82,61 @@ pub fn spawn_pty(
     };
     if let Err(e) = app.emit("session:added", &info) {
         tracing::warn!(error = ?e, session_id = %session_id, "session:added emit failed");
+    }
+
+    // Watcher thread: detects external child-process exit (Task Manager kill,
+    // crash, clean exit before claude has run) and drives the state machine
+    // directly via dispatch_event. Without this watcher, ConPTY's master pipe
+    // does not EOF when descendant processes die, so the emitter thread's
+    // post-EOF dispatch never runs and the row stays in its previous state.
+    //
+    // The watcher uses Win32 WaitForSingleObject(child_pid, INFINITE) to block
+    // until the immediate child terminates. On exit it (a) terminates the job
+    // to reap any in-tree survivors and (b) dispatches ChildExitNonZero so the
+    // row transitions to Error and schedule_removal kicks off the 3s fade.
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE,
+        };
+        let watcher_session_id = session_id.clone();
+        let watcher_store: Arc<Store> = state.inner().clone();
+        let watcher_removed_emit: RemovedEmit = removed_emit.inner().clone();
+        let watcher_emit: hook_server::EmitFn = app
+            .state::<hook_server::EmitFn>()
+            .inner()
+            .clone();
+        thread::spawn(move || {
+            let h = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, child_pid) };
+            if h.is_null() {
+                tracing::warn!(pid = child_pid, "child watcher: OpenProcess failed");
+                return;
+            }
+            let result = unsafe { WaitForSingleObject(h, INFINITE) };
+            unsafe { CloseHandle(h) };
+            if result != WAIT_OBJECT_0 {
+                tracing::warn!(pid = child_pid, result, "child watcher: WaitForSingleObject unexpected result");
+                return;
+            }
+            tracing::info!(
+                pid = child_pid,
+                session = %watcher_session_id,
+                "child watcher: child exited; reaping job + dispatching ChildExitNonZero"
+            );
+            if let Err(e) = job_for_watcher.terminate() {
+                tracing::warn!(pid = child_pid, error = ?e, "child watcher: job.terminate failed");
+            }
+            // Drive the state machine even if the PTY pump stays blocked
+            // (ConPTY's master doesn't always EOF when slave processes die).
+            let _ = crate::dispatch::dispatch_event(
+                &watcher_store,
+                &watcher_session_id,
+                HookEvent::ChildExitNonZero,
+                None,
+                &watcher_emit,
+                &watcher_removed_emit,
+            );
+        });
     }
 
     let app_clone = app.clone();

@@ -56,43 +56,6 @@ pub fn spawn(
     let job = Arc::new(JobHandle::new()?);
     job.assign_pid(pid)?;
 
-    // Spawn a watcher thread that blocks on the child's exit handle. When the
-    // immediate PTY child dies (clean exit OR external Task Manager kill OR
-    // any other reason), the watcher calls job.terminate() to reap any
-    // descendants still in the job. That in turn closes their handles to the
-    // PTY's slave, the master's reader sees EOF, the pump thread exits, and
-    // the spawn_pty emitter thread's post-EOF logic dispatches the state
-    // change. Without this watcher, an external kill of the immediate child
-    // leaves descendants alive holding the slave open, blocking PTY EOF and
-    // stranding the row in its previous state.
-    {
-        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
-        use windows_sys::Win32::System::Threading::{
-            OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE,
-        };
-        let job_for_watcher = Arc::clone(&job);
-        thread::spawn(move || {
-            let h = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
-            if h.is_null() {
-                tracing::warn!(pid, "child watcher: OpenProcess failed");
-                return;
-            }
-            let result = unsafe { WaitForSingleObject(h, INFINITE) };
-            unsafe { CloseHandle(h) };
-            if result == WAIT_OBJECT_0 {
-                tracing::info!(
-                    pid,
-                    "child watcher: child exited; terminating job to reap survivors"
-                );
-                if let Err(e) = job_for_watcher.terminate() {
-                    tracing::warn!(pid, error = ?e, "child watcher: job.terminate failed");
-                }
-            } else {
-                tracing::warn!(pid, result, "child watcher: WaitForSingleObject unexpected result");
-            }
-        });
-    }
-
     let writer = pair.master.take_writer()?;
     let mut reader = pair.master.try_clone_reader()?;
     let master_box = pair.master;
@@ -157,6 +120,14 @@ impl PtySession {
         let mut c = self.child.lock().unwrap();
         c.kill()?;
         Ok(())
+    }
+
+    /// Returns the PID of the spawned child process, captured at spawn time.
+    /// Used by spawn_pty's watcher thread to OpenProcess + WaitForSingleObject
+    /// for child-exit detection (drives state machine on external Task Manager
+    /// kill, which doesn't propagate via PTY EOF in ConPTY).
+    pub fn pid(&self) -> Option<u32> {
+        self.child.lock().ok().and_then(|c| c.process_id())
     }
 
     /// Block until the child process exits, returning its exit code (0 for clean
