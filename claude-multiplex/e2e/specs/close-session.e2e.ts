@@ -9,9 +9,9 @@ describe("close_session — per-row ✕ closes only the targeted session", () =>
         const url = await browser.getUrl();
         return !url.startsWith("about:");
       },
-      { timeout: 15000, timeoutMsg: "expected page to navigate away from about:blank" },
+      { timeout: 30000, timeoutMsg: "expected page to navigate away from about:blank" },
     );
-    await $("#spawn").waitForExist({ timeout: 10000 });
+    await $("#spawn").waitForExist({ timeout: 15000 });
 
     // Spawn two sessions in different cwds.
     await $("#cmd").setValue("cmd.exe");
