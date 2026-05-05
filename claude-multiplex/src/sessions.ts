@@ -242,19 +242,26 @@ export async function mountAndResumeSession(
   panesContainer: HTMLElement,
 ): Promise<void> {
   const entry = sessions.get(sessionId);
-  if (!entry || entry.paneEl) {
-    // No record OR already mounted — nothing to do.
-    return;
-  }
+  if (!entry) return;
+  // If the entry already has a live xterm mounted, just focus it instead.
+  if (entry.termHandle) return;
 
-  // Mount xterm + pane and subscribe listeners (mirrors mountLiveSession's
-  // setup, just without re-creating the SessionEntry — we update the
-  // existing one in place).
-  const paneEl = document.createElement("div");
-  paneEl.className = "pane";
-  paneEl.dataset.sessionId = sessionId;
-  paneEl.style.display = "none";
-  panesContainer.appendChild(paneEl);
+  // Layout.ts may have already created a Resumable placeholder paneEl.
+  // If so, upgrade it in place. Otherwise create a fresh one (caller wasn't
+  // going through layout — e.g., direct sidebar click on a Resumable row
+  // when no pane exists for it yet).
+  let paneEl = entry.paneEl as HTMLDivElement | null;
+  if (paneEl) {
+    paneEl.classList.remove("resumable");
+    paneEl.classList.add("live");
+    paneEl.innerHTML = ""; // remove placeholder content; xterm fills it
+  } else {
+    paneEl = document.createElement("div");
+    paneEl.className = "pane live";
+    paneEl.dataset.sessionId = sessionId;
+    panesContainer.appendChild(paneEl);
+    entry.paneEl = paneEl;
+  }
 
   const termHandle = mountTerminal(paneEl);
 
