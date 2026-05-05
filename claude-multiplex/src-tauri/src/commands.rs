@@ -736,3 +736,13 @@ pub fn get_settings() -> Result<crate::settings::Settings, String> {
 pub fn save_settings(settings: crate::settings::Settings) -> Result<(), String> {
     crate::settings::save(&settings).map_err(|e| format!("save: {e}"))
 }
+
+#[tauri::command]
+pub fn get_layout_state() -> Result<crate::layout_state::LayoutState, String> {
+    crate::layout_state::load().map_err(|e| format!("load: {e}"))
+}
+
+#[tauri::command]
+pub fn save_layout_state(layout: crate::layout_state::LayoutState) -> Result<(), String> {
+    crate::layout_state::save(&layout).map_err(|e| format!("save: {e}"))
+}

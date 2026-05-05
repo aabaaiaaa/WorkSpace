@@ -38,6 +38,8 @@ pub fn run() {
             commands::resume_session,
             commands::get_settings,
             commands::save_settings,
+            commands::get_layout_state,
+            commands::save_layout_state,
         ])
         .setup(|app| {
             // Initialize tracing first so subsequent setup work logs through it.
