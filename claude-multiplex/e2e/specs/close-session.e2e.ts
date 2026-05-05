@@ -4,8 +4,14 @@ import { setTimeout as wait } from "node:timers/promises";
 
 describe("close_session — per-row ✕ closes only the targeted session", () => {
   it("clicking ✕ on row A removes A from the sidebar; B stays", async () => {
-    await wait(1500);
-    await $("#spawn").waitForExist({ timeout: 30000 });
+    await browser.waitUntil(
+      async () => {
+        const url = await browser.getUrl();
+        return !url.startsWith("about:");
+      },
+      { timeout: 15000, timeoutMsg: "expected page to navigate away from about:blank" },
+    );
+    await $("#spawn").waitForExist({ timeout: 10000 });
 
     // Spawn two sessions in different cwds.
     await $("#cmd").setValue("cmd.exe");

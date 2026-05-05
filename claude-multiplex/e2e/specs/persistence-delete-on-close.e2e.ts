@@ -1,6 +1,4 @@
 import { browser, $ } from "@wdio/globals";
-import { expect } from "chai";
-import { setTimeout as wait } from "node:timers/promises";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
@@ -15,8 +13,14 @@ function persistenceDir(): string {
 
 describe("persistence — delete file when session closes", () => {
   it("removes session_id.json after ✕ button click on a live row", async () => {
-    await wait(1500);
-    await $("#spawn").waitForExist({ timeout: 30000 });
+    await browser.waitUntil(
+      async () => {
+        const url = await browser.getUrl();
+        return !url.startsWith("about:");
+      },
+      { timeout: 15000, timeoutMsg: "expected page to navigate away from about:blank" },
+    );
+    await $("#spawn").waitForExist({ timeout: 10000 });
 
     await $("#cmd").setValue("cmd.exe");
     await $("#args").setValue("/c ping -n 60 -w 1000 127.0.0.1");
