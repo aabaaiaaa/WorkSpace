@@ -79,6 +79,23 @@ pub fn spawn_pty(
             }),
         });
 
+    // Persist immediately so a crash before the first hook still leaves a
+    // record on disk that hydrates as Resumable on next launch.
+    let persisted = crate::persistence::PersistedSession {
+        session_id: session_id.clone(),
+        claude_session_id: None,
+        name: session_name.clone(),
+        cwd: cwd.clone(),
+        cmd: cmd.clone(),
+        args: args.clone(),
+        env: env.clone(),
+        last_event_at_ms: spawn_ts,
+        state: "spawning".to_string(),
+    };
+    if let Err(e) = crate::persistence::write(&persisted) {
+        tracing::warn!(error = ?e, session = %session_id, "persistence::write at spawn failed");
+    }
+
     // session:added — frontend creates a SessionEntry for this session.
     let info = SessionInfo {
         session_id: session_id.clone(),
