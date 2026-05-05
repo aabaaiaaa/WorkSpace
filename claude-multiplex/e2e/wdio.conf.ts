@@ -43,7 +43,9 @@ export const config: WebdriverIO.Config = {
   reporters: ["spec"],
   mochaOpts: {
     ui: "bdd",
-    timeout: 60000,
+    // Per-test timeout. Must exceed waitForAppReady's 90s cold-start budget
+    // plus the actual test's runtime. Set to 180s = 3min.
+    timeout: 180000,
   },
 
   onPrepare: async () => {
