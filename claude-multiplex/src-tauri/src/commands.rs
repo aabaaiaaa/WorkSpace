@@ -142,6 +142,22 @@ pub fn spawn_pty(
                 tracing::warn!(pid = child_pid, result, "child watcher: WaitForSingleObject unexpected result");
                 return;
             }
+            // Pid-match guard: only dispatch if the live session is still
+            // ours (not user-killed via close_session, not replaced by a
+            // resume that produced a different pid). This eliminates the
+            // cosmetic Closed→Error flip during user-initiated kills (the
+            // close_session path sets live = None before we get here).
+            let should_dispatch = {
+                let sessions = watcher_store.sessions.lock().expect("store mutex");
+                sessions.get(&watcher_session_id)
+                    .and_then(|r| r.live.as_ref())
+                    .map(|l| l.pid == child_pid)
+                    .unwrap_or(false)
+            };
+            if !should_dispatch {
+                tracing::info!(pid = child_pid, session = %watcher_session_id, "child watcher: skipping dispatch (live mismatch)");
+                return;
+            }
             tracing::info!(
                 pid = child_pid,
                 session = %watcher_session_id,
@@ -301,15 +317,20 @@ pub fn close_session(
     };
     match was_live {
         Some(true) => {
-            // Live: terminate the job tree + dispatch SessionEnd. dispatch_event
-            // will handle persistence::delete + schedule_removal.
-            {
-                let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
-                if let Some(live) = sessions.get(&session_id).and_then(|r| r.live.as_ref()) {
-                    live.job
-                        .terminate()
-                        .map_err(|e| format!("terminate: {e}"))?;
-                }
+            // Snapshot the JobHandle and clear `live` BEFORE terminating, so
+            // the watcher's pid-match guard sees live=None and skips the
+            // dispatch. If we cleared after terminate, the watcher could
+            // race in and emit Error before SessionEnd.
+            let job_to_terminate = {
+                let mut sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
+                let record = sessions.get_mut(&session_id)
+                    .ok_or_else(|| format!("session_id vanished: {session_id}"))?;
+                let live = record.live.take()
+                    .ok_or_else(|| format!("expected live session: {session_id}"))?;
+                Some(live.job)
+            };
+            if let Some(job) = job_to_terminate {
+                job.terminate().map_err(|e| format!("terminate: {e}"))?;
             }
             let _ = crate::dispatch::dispatch_event(
                 state.inner(),
@@ -442,7 +463,22 @@ pub fn resume_session(
                 tracing::warn!(pid = child_pid, result, "resume watcher: WaitForSingleObject unexpected result");
                 return;
             }
-            // Pid-match guard added in T11. For now, always dispatch.
+            // Pid-match guard: only dispatch if the live session is still
+            // ours (not user-killed via close_session, not replaced by a
+            // resume that produced a different pid). This eliminates the
+            // cosmetic Closed→Error flip during user-initiated kills (the
+            // close_session path sets live = None before we get here).
+            let should_dispatch = {
+                let sessions = watcher_store.sessions.lock().expect("store mutex");
+                sessions.get(&watcher_session_id)
+                    .and_then(|r| r.live.as_ref())
+                    .map(|l| l.pid == child_pid)
+                    .unwrap_or(false)
+            };
+            if !should_dispatch {
+                tracing::info!(pid = child_pid, session = %watcher_session_id, "resume watcher: skipping dispatch (live mismatch)");
+                return;
+            }
             tracing::info!(
                 pid = child_pid,
                 session = %watcher_session_id,
