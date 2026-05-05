@@ -1,0 +1,153 @@
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+.modal {
+  background: #232323;
+  border: 1px solid #444;
+  border-radius: 6px;
+  padding: 16px;
+  min-width: 360px;
+  max-width: 480px;
+  color: #d4d4d4;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.5);
+  font-family: system-ui, sans-serif;
+}
+.modal h4 {
+  margin: 0 0 12px 0;
+  font-size: 14px;
+  color: #eee;
+}
+.modal .field {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 10px;
+}
+.modal .field label {
+  font-size: 11px;
+  color: #aaa;
+  margin-bottom: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.modal .field-row {
+  display: flex;
+  gap: 6px;
+}
+.modal input[type="text"] {
+  background: #1a1a1a;
+  color: #d4d4d4;
+  border: 1px solid #444;
+  border-radius: 3px;
+  padding: 5px 8px;
+  font-size: 12px;
+  flex: 1 1 auto;
+}
+.modal input[type="text"]:focus {
+  outline: none;
+  border-color: #5fa;
+}
+.modal button.browse {
+  background: #2a2a2a;
+  color: #ccc;
+  border: 1px solid #444;
+  border-radius: 3px;
+  padding: 5px 10px;
+  cursor: pointer;
+  font-size: 11px;
+}
+.modal button.browse:hover {
+  background: #333;
+}
+.modal .advanced-toggle {
+  color: #888;
+  font-size: 11px;
+  cursor: pointer;
+  margin-bottom: 8px;
+  user-select: none;
+}
+.modal .advanced-fields[hidden] {
+  display: none;
+}
+.modal .actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.modal button.primary {
+  background: #0a5;
+  color: #fff;
+  border: 0;
+  border-radius: 3px;
+  padding: 6px 14px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 12px;
+}
+.modal button.primary:hover {
+  background: #0c6;
+}
+.modal button.cancel {
+  background: transparent;
+  color: #aaa;
+  border: 1px solid #555;
+  border-radius: 3px;
+  padding: 6px 14px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.modal button.cancel:hover {
+  border-color: #777;
+  color: #ccc;
+}
+.modal .helper {
+  color: #777;
+  font-size: 11px;
+  margin-top: 4px;
+  font-style: italic;
+}
+.modal .modal-error {
+  color: #f55;
+  font-size: 11px;
+  margin-top: 6px;
+}
+.modal .section-divider {
+  border-top: 1px solid #444;
+  margin: 14px 0 10px 0;
+}
+.modal .section-title {
+  font-size: 11px;
+  color: #aaa;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 8px;
+}
+.modal .hooks-status {
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.modal .hooks-status[data-status="healthy"] { color: #5fa; }
+.modal .hooks-status[data-status="drifted"] { color: #fa3; }
+.modal .hooks-status[data-status="missing"] { color: #f55; }
+.modal .hooks-actions {
+  display: flex;
+  gap: 6px;
+}
+.modal .hooks-actions button {
+  background: #2a2a2a;
+  color: #ccc;
+  border: 1px solid #444;
+  border-radius: 3px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-size: 11px;
+}
+.modal .hooks-actions button:hover {
+  background: #333;
+}
