@@ -1,0 +1,170 @@
+import { invoke } from "@tauri-apps/api/core";
+import { open as openFolderDialog } from "@tauri-apps/plugin-dialog";
+import { buildBackdrop, parseWhitespaceArgs } from "./_helpers";
+
+interface Settings {
+  default_cmd: string;
+  default_model: string;
+  default_args: string[];
+  default_cwd: string | null;
+}
+
+export async function openSettingsModal(): Promise<void> {
+  let settings: Settings;
+  try {
+    settings = await invoke<Settings>("get_settings");
+  } catch (e) {
+    console.warn("get_settings failed:", e);
+    settings = { default_cmd: "claude", default_model: "", default_args: [], default_cwd: null };
+  }
+
+  const modal = buildModal(settings);
+  let backdrop: HTMLDivElement;
+
+  return new Promise<void>(resolve => {
+    const close = () => {
+      backdrop.remove();
+      resolve();
+    };
+    backdrop = buildBackdrop(modal, close);
+    document.body.appendChild(backdrop);
+
+    // Browse button for cwd
+    const browseBtn = modal.querySelector(".browse") as HTMLButtonElement;
+    const cwdInput = modal.querySelector("[data-field='cwd']") as HTMLInputElement;
+    browseBtn.addEventListener("click", async () => {
+      try {
+        const path = await openFolderDialog({
+          directory: true,
+          defaultPath: cwdInput.value || undefined,
+        });
+        if (typeof path === "string") cwdInput.value = path;
+      } catch (e) {
+        console.warn("folder dialog failed:", e);
+      }
+    });
+
+    // Hooks section
+    const hooksStatusEl = modal.querySelector(".hooks-status") as HTMLElement;
+    refreshHooksStatus(hooksStatusEl);
+
+    const installBtn = modal.querySelector("[data-action='install-hooks']") as HTMLButtonElement;
+    installBtn.addEventListener("click", async () => {
+      try {
+        await invoke("install_hooks");
+      } catch (e) {
+        console.warn("install_hooks failed:", e);
+      }
+      await refreshHooksStatus(hooksStatusEl);
+      window.dispatchEvent(new CustomEvent("cmx:hooks-status-changed"));
+    });
+
+    const uninstallBtn = modal.querySelector("[data-action='uninstall-hooks']") as HTMLButtonElement;
+    uninstallBtn.addEventListener("click", async () => {
+      try {
+        await invoke("uninstall_hooks");
+      } catch (e) {
+        console.warn("uninstall_hooks failed:", e);
+      }
+      await refreshHooksStatus(hooksStatusEl);
+      window.dispatchEvent(new CustomEvent("cmx:hooks-status-changed"));
+    });
+
+    // Cancel
+    const cancelBtn = modal.querySelector("button.cancel") as HTMLButtonElement;
+    cancelBtn.addEventListener("click", close);
+
+    // Save
+    const saveBtn = modal.querySelector("button.primary") as HTMLButtonElement;
+    const errorEl = modal.querySelector(".modal-error") as HTMLElement;
+    saveBtn.addEventListener("click", async () => {
+      const cmdInput = modal.querySelector("[data-field='cmd']") as HTMLInputElement;
+      const modelInput = modal.querySelector("[data-field='model']") as HTMLInputElement;
+      const argsInput = modal.querySelector("[data-field='args']") as HTMLInputElement;
+
+      const updated: Settings = {
+        default_cmd: cmdInput.value.trim() || "claude",
+        default_model: modelInput.value.trim(),
+        default_args: parseWhitespaceArgs(argsInput.value),
+        default_cwd: cwdInput.value.trim() || null,
+      };
+
+      try {
+        await invoke("save_settings", { settings: updated });
+        close();
+      } catch (e) {
+        console.warn("save_settings failed:", e);
+        errorEl.textContent = `Save failed: ${e}`;
+      }
+    });
+  });
+}
+
+async function refreshHooksStatus(el: HTMLElement): Promise<void> {
+  try {
+    const status = await invoke<string>("hooks_health");
+    el.dataset.status = status;
+    el.textContent =
+      status === "healthy"
+        ? "● Healthy"
+        : status === "drifted"
+        ? "⚠ Drifted (entries differ from expected)"
+        : "⚠ Missing (hooks not installed in claude settings)";
+  } catch (e) {
+    console.warn("hooks_health failed:", e);
+    el.dataset.status = "missing";
+    el.textContent = "✗ Status check failed";
+  }
+}
+
+function buildModal(settings: Settings): HTMLDivElement {
+  const modal = document.createElement("div");
+  modal.className = "modal settings-modal";
+  modal.innerHTML = `
+    <h4>Settings</h4>
+    <div class="field">
+      <label>Default cmd</label>
+      <input type="text" data-field="cmd" value="${escapeHtml(settings.default_cmd)}" />
+      <div class="helper">Production users: <code>claude</code>. Tests can override (e.g., <code>cmd.exe</code>).</div>
+    </div>
+    <div class="field">
+      <label>Default model</label>
+      <input type="text" data-field="model" value="${escapeHtml(settings.default_model)}" placeholder="opus / sonnet / haiku / (empty)" />
+      <div class="helper">Adds <code>--model &lt;value&gt;</code> to every new session. Empty = no override.</div>
+    </div>
+    <div class="field">
+      <label>Default additional args</label>
+      <input type="text" data-field="args" value="${escapeHtml(settings.default_args.join(" "))}" placeholder="e.g., --no-color" />
+      <div class="helper">Whitespace-split. Applied to every new session.</div>
+    </div>
+    <div class="field">
+      <label>Default working directory</label>
+      <div class="field-row">
+        <input type="text" data-field="cwd" value="${escapeHtml(settings.default_cwd ?? "")}" />
+        <button class="browse">Browse…</button>
+      </div>
+      <div class="helper">Pre-fills the New Session modal's cwd field.</div>
+    </div>
+    <div class="section-divider"></div>
+    <div class="section-title">Hooks</div>
+    <div class="hooks-status" data-status="missing">…</div>
+    <div class="hooks-actions">
+      <button data-action="install-hooks">Install</button>
+      <button data-action="uninstall-hooks">Uninstall</button>
+    </div>
+    <div class="modal-error"></div>
+    <div class="actions">
+      <button class="cancel">Cancel</button>
+      <button class="primary">Save</button>
+    </div>
+  `;
+  return modal;
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}

@@ -1,27 +1,22 @@
 import { browser, $, $$ } from "@wdio/globals";
 import { expect } from "chai";
 import { setTimeout as wait } from "node:timers/promises";
+import { resetTestState, writeTestSettings, waitForAppReady, spawnSession } from "../helpers/spawn";
 
 describe("close_session — per-row ✕ closes only the targeted session", () => {
   it("clicking ✕ on row A removes A from the sidebar; B stays", async () => {
-    await browser.waitUntil(
-      async () => {
-        const url = await browser.getUrl();
-        return !url.startsWith("about:");
-      },
-      { timeout: 30000, timeoutMsg: "expected page to navigate away from about:blank" },
-    );
-    await $("#spawn").waitForExist({ timeout: 15000 });
+    resetTestState();
+    writeTestSettings({
+      cmd: "cmd.exe",
+      defaultArgs: ["/c", "ping", "-n", "60", "-w", "1000", "127.0.0.1"],
+    });
+
+    await waitForAppReady();
 
     // Spawn two sessions in different cwds.
-    await $("#cmd").setValue("cmd.exe");
-    await $("#args").setValue("/c ping -n 60 -w 1000 127.0.0.1");
-    await $("#cwd").setValue("C:\\Windows");
-    await $("#spawn").click();
+    await spawnSession("C:\\Windows");
     await wait(500);
-
-    await $("#cwd").setValue("C:\\Windows\\System32");
-    await $("#spawn").click();
+    await spawnSession("C:\\Windows\\System32");
     await wait(500);
 
     const rows = await $$(".session-row");

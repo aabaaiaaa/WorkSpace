@@ -8,6 +8,7 @@ import {
   removeSessionRow,
   refreshActiveHighlight,
 } from "./sidebar";
+import * as layout from "./layout";
 
 export interface SessionAddedPayload {
   session_id: string;
@@ -50,7 +51,7 @@ export function getActiveSessionId(): string | null {
 
 export async function addSession(
   payload: SessionAddedPayload,
-  panesContainer: HTMLElement,
+  _panesContainer: HTMLElement,
 ): Promise<void> {
   if (sessions.has(payload.session_id)) return;
 
@@ -70,22 +71,24 @@ export async function addSession(
     };
     sessions.set(payload.session_id, entry);
     addSessionRow(entry);
+    layout.onSessionAdded(payload.session_id);
     return;
   }
 
-  await mountLiveSession(payload, panesContainer);
+  await mountLiveSession(payload);
+  // _panesContainer is no longer needed at this layer (Plan 6 — layout owns
+  // pane placement); kept for callers that still pass it through.
 }
 
 async function mountLiveSession(
   payload: SessionAddedPayload,
-  panesContainer: HTMLElement,
 ): Promise<void> {
-  // Mount a fresh xterm into a hidden pane div.
+  // Plan 6: layout.ts owns pane placement. Create the paneEl detached;
+  // layout.onSessionAdded() will append it to the panes container.
   const paneEl = document.createElement("div");
-  paneEl.className = "pane";
+  paneEl.className = "pane live";
   paneEl.dataset.sessionId = payload.session_id;
-  paneEl.style.display = "none";
-  panesContainer.appendChild(paneEl);
+  // NOTE: not appending to panesContainer here — layout module does that.
 
   const termHandle = mountTerminal(paneEl);
   // Expose the terminal handle on the pane element so e2e tests can read
@@ -207,6 +210,7 @@ async function mountLiveSession(
       entry.claudeSessionId = e.payload.claude_session_id;
       entry.lastEventAtMs = Date.now();
       updateSessionRow(entry);
+      layout.onSessionStateChanged(payload.session_id);
     },
   );
 
@@ -223,6 +227,7 @@ async function mountLiveSession(
   };
   sessions.set(payload.session_id, entry);
   addSessionRow(entry);
+  layout.onSessionAdded(payload.session_id);
 
   // Tell the backend the frontend listeners are ready. The emitter thread
   // is currently spin-waiting on this flag before it pumps PTY bytes; until
@@ -242,21 +247,29 @@ export async function mountAndResumeSession(
   panesContainer: HTMLElement,
 ): Promise<void> {
   const entry = sessions.get(sessionId);
-  if (!entry || entry.paneEl) {
-    // No record OR already mounted — nothing to do.
-    return;
+  if (!entry) return;
+  // If the entry already has a live xterm mounted, just focus it instead.
+  if (entry.termHandle) return;
+
+  // Layout.ts may have already created a Resumable placeholder paneEl.
+  // If so, upgrade it in place. Otherwise create a fresh one (caller wasn't
+  // going through layout — e.g., direct sidebar click on a Resumable row
+  // when no pane exists for it yet).
+  let paneEl = entry.paneEl as HTMLDivElement | null;
+  if (paneEl) {
+    paneEl.classList.remove("resumable");
+    paneEl.classList.add("live");
+    paneEl.innerHTML = ""; // remove placeholder content; xterm fills it
+  } else {
+    paneEl = document.createElement("div");
+    paneEl.className = "pane live";
+    paneEl.dataset.sessionId = sessionId;
+    panesContainer.appendChild(paneEl);
+    entry.paneEl = paneEl;
   }
 
-  // Mount xterm + pane and subscribe listeners (mirrors mountLiveSession's
-  // setup, just without re-creating the SessionEntry — we update the
-  // existing one in place).
-  const paneEl = document.createElement("div");
-  paneEl.className = "pane";
-  paneEl.dataset.sessionId = sessionId;
-  paneEl.style.display = "none";
-  panesContainer.appendChild(paneEl);
-
   const termHandle = mountTerminal(paneEl);
+  (paneEl as unknown as { __cmxTerm: typeof termHandle.term }).__cmxTerm = termHandle.term;
 
   // Clipboard wiring (Ctrl+V/Ctrl+C) — same as mountLiveSession.
   termHandle.term.attachCustomKeyEventHandler((event: KeyboardEvent): boolean => {
@@ -336,6 +349,7 @@ export async function mountAndResumeSession(
       updated.claudeSessionId = e.payload.claude_session_id;
       updated.lastEventAtMs = Date.now();
       updateSessionRow(updated);
+      layout.onSessionStateChanged(sessionId);
     },
   );
 
@@ -362,26 +376,10 @@ export async function mountAndResumeSession(
 }
 
 export function setActiveSession(sessionId: string | null): void {
-  // Hide previous active pane. Resumable entries have paneEl=null until the
-  // user clicks to resume — guard against that.
-  if (activeSessionId) {
-    const prev = sessions.get(activeSessionId);
-    if (prev && prev.paneEl) prev.paneEl.style.display = "none";
-  }
-
-  // Show new active pane. Resumable rows skip the pane swap (no pane to
-  // show); the row stays visible in the sidebar with its dimmed Resumable
-  // visual until the user body-clicks to mount + resume.
   activeSessionId = sessionId;
   if (sessionId) {
-    const next = sessions.get(sessionId);
-    if (next && next.paneEl && next.termHandle) {
-      next.paneEl.style.display = "block";
-      next.termHandle.fit.fit();
-      next.termHandle.term.focus();
-    }
+    layout.focusPane(sessionId);
   }
-
   refreshActiveHighlight();
 }
 
@@ -403,6 +401,7 @@ export function removeSession(sessionId: string): void {
   }
   sessions.delete(sessionId);
   removeSessionRow(sessionId);
+  layout.onSessionRemoved(sessionId);
 
   if (activeSessionId === sessionId) {
     // Switch to most-recently-active surviving session, or null if none left.

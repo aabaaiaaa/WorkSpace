@@ -1,9 +1,9 @@
-import { browser, $, $$ } from "@wdio/globals";
+import { browser, $ } from "@wdio/globals";
 import { expect } from "chai";
-import { setTimeout as wait } from "node:timers/promises";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
+import { resetTestState, writeTestSettings, waitForAppReady, spawnSession } from "../helpers/spawn";
 
 interface RuntimeJson { port: number; token: string; }
 
@@ -31,17 +31,14 @@ function logFileExists(): boolean {
 
 describe("hook drives state machine over the wire", () => {
   it("Notification hook flips sidebar dot to state-attention", async () => {
-    // Give WebView2 a brief moment before polling — without this, on some
-    // runs the WebView reports about:blank for the entire wait window even
-    // though the app is navigating in the background.
-    await wait(2000);
-    await $("#spawn").waitForExist({ timeout: 30000 });
+    resetTestState();
+    writeTestSettings({
+      cmd: "cmd.exe",
+      defaultArgs: ["/c", "ping", "-n", "120", "-w", "1000", "127.0.0.1"],
+    });
 
-    // Spawn a session.
-    await $("#cmd").setValue("cmd.exe");
-    await $("#args").setValue("/c ping -n 120 -w 1000 127.0.0.1");
-    await $("#cwd").setValue("C:\\Windows");
-    await $("#spawn").click();
+    await waitForAppReady();
+    await spawnSession("C:\\Windows");
 
     const row = await $(".session-row");
     await row.waitForExist({ timeout: 10000 });

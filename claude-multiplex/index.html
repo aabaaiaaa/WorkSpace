@@ -8,12 +8,16 @@
   </head>
   <body>
     <div id="bar">
-      <label>cmd <input id="cmd" type="text" value="claude" /></label>
-      <label>args <input id="args" type="text" placeholder="(optional, e.g. --resume &lt;id&gt;)" /></label>
-      <label>cwd <input id="cwd" type="text" placeholder="C:\path\to\repo" /></label>
-      <span id="hooks-label" class="hooks-label">[hooks: ?]</span>
-      <button id="spawn">Spawn</button>
-      <button id="kill">Kill</button>
+      <button id="new-session" class="primary">＋ New Session</button>
+      <span class="spacer"></span>
+      <span id="hooks-label" class="hooks-label hidden"></span>
+      <select id="layout-mode">
+        <option value="auto">Layout: Auto</option>
+        <option value="fixed_1x2">Layout: 1×2</option>
+        <option value="fixed_2x2">Layout: 2×2</option>
+        <option value="fixed_3x3">Layout: 3×3</option>
+      </select>
+      <button id="settings" class="gear" title="Settings">⚙</button>
     </div>
     <div id="layout">
       <div id="sidebar">

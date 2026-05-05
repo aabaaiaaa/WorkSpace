@@ -2,31 +2,18 @@ import { browser, $ } from "@wdio/globals";
 import { expect } from "chai";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import * as os from "node:os";
-
-function persistenceDir(): string {
-  return path.join(
-    process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local"),
-    "ClaudeMultiplex",
-    "sessions",
-  );
-}
+import { resetTestState, writeTestSettings, waitForAppReady, spawnSession, persistenceDir } from "../helpers/spawn";
 
 describe("persistence — write JSON file on spawn", () => {
   it("creates a session_id.json file with the expected fields", async () => {
-    await browser.waitUntil(
-      async () => {
-        const url = await browser.getUrl();
-        return !url.startsWith("about:");
-      },
-      { timeout: 15000, timeoutMsg: "expected page to navigate away from about:blank" },
-    );
-    await $("#spawn").waitForExist({ timeout: 10000 });
+    resetTestState();
+    writeTestSettings({
+      cmd: "cmd.exe",
+      defaultArgs: ["/c", "ping", "-n", "60", "-w", "1000", "127.0.0.1"],
+    });
 
-    await $("#cmd").setValue("cmd.exe");
-    await $("#args").setValue("/c ping -n 60 -w 1000 127.0.0.1");
-    await $("#cwd").setValue("C:\\Windows");
-    await $("#spawn").click();
+    await waitForAppReady();
+    await spawnSession("C:\\Windows");
 
     const row = await $(".session-row");
     await row.waitForExist({ timeout: 10000 });

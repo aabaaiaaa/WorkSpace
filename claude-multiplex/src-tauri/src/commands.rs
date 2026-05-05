@@ -27,12 +27,24 @@ pub fn spawn_pty(
     let args_ref: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
 
     let session_id = Uuid::new_v4().to_string();
+
+    // If the frontend passes an empty cmd string, resolve from settings.
+    // This lets the New Session modal omit the cmd field — the backend uses
+    // settings.default_cmd ("claude" by default).
+    let resolved_cmd = if cmd.is_empty() {
+        crate::settings::load()
+            .map(|s| s.default_cmd)
+            .unwrap_or_else(|_| "claude".to_string())
+    } else {
+        cmd.clone()
+    };
+
     let mut env_with_id: Vec<(String, String)> = env.clone();
     env_with_id.push(("CLAUDE_MULTIPLEX_SESSION_ID".to_string(), session_id.clone()));
 
     let scrollback = Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP)));
     let (session, rx, job) = pty::spawn(
-        &cmd,
+        &resolved_cmd,
         &args_ref,
         &cwd,
         &env_with_id,
@@ -67,7 +79,7 @@ pub fn spawn_pty(
             claude_session_id: None,
             name: session_name.clone(),
             cwd: cwd.clone(),
-            cmd: cmd.clone(),
+            cmd: resolved_cmd.clone(),
             args: args.clone(),
             env: env.clone(),
             live: Some(LiveSession {
@@ -86,7 +98,7 @@ pub fn spawn_pty(
         claude_session_id: None,
         name: session_name.clone(),
         cwd: cwd.clone(),
-        cmd: cmd.clone(),
+        cmd: resolved_cmd.clone(),
         args: args.clone(),
         env: env.clone(),
         last_event_at_ms: spawn_ts,
@@ -725,4 +737,24 @@ pub fn list_sessions(state: tauri::State<'_, Arc<Store>>) -> Result<Vec<SessionI
         .collect();
     infos.sort_by(|a, b| b.last_event_at_ms.cmp(&a.last_event_at_ms));
     Ok(infos)
+}
+
+#[tauri::command]
+pub fn get_settings() -> Result<crate::settings::Settings, String> {
+    crate::settings::load().map_err(|e| format!("load: {e}"))
+}
+
+#[tauri::command]
+pub fn save_settings(settings: crate::settings::Settings) -> Result<(), String> {
+    crate::settings::save(&settings).map_err(|e| format!("save: {e}"))
+}
+
+#[tauri::command]
+pub fn get_layout_state() -> Result<crate::layout_state::LayoutState, String> {
+    crate::layout_state::load().map_err(|e| format!("load: {e}"))
+}
+
+#[tauri::command]
+pub fn save_layout_state(layout: crate::layout_state::LayoutState) -> Result<(), String> {
+    crate::layout_state::save(&layout).map_err(|e| format!("save: {e}"))
 }

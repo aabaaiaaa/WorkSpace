@@ -1,0 +1,374 @@
+import { invoke } from "@tauri-apps/api/core";
+import { findSession, getAllSessions, setActiveSession, type SessionEntry } from "./sessions";
+import { mountAndResumeSession } from "./sessions";
+import { openSlotPicker, type SlotCandidate } from "./modals/slot_picker";
+
+// SessionEntry is referenced by helpers in T16/T17; suppress unused-locals
+// errors until those tasks land.
+void (null as unknown as SessionEntry);
+
+export type LayoutMode = "auto" | "fixed_1x2" | "fixed_2x2" | "fixed_3x3";
+
+export interface LayoutState {
+  mode: LayoutMode;
+  assignments: (string | null)[];
+}
+
+let state: LayoutState = { mode: "auto", assignments: [] };
+let focusedSessionId: string | null = null;
+let panesContainer: HTMLElement | null = null;
+let saveTimer: number | null = null;
+let hydrating = true;
+
+/**
+ * Load layout state from disk, validate against existing sessions,
+ * and reconcile the panes container.
+ */
+export async function hydrateLayoutState(container: HTMLElement): Promise<void> {
+  panesContainer = container;
+  try {
+    const loaded = await invoke<LayoutState>("get_layout_state");
+    state = loaded;
+  } catch (e) {
+    console.warn("get_layout_state failed; using default:", e);
+    state = { mode: "auto", assignments: [] };
+  }
+  // Validate assignments — drop any that reference unknown sessions.
+  state.assignments = state.assignments.map(id => (id && findSession(id) ? id : null));
+  rerender();
+  hydrating = false;
+}
+
+export function currentMode(): LayoutMode {
+  return state.mode;
+}
+
+export function setLayoutMode(mode: LayoutMode): void {
+  if (state.mode === mode) return;
+  state.mode = mode;
+  // Resize the assignments array for the new mode.
+  if (mode !== "auto") {
+    const slotCount = slotsForMode(mode);
+    while (state.assignments.length < slotCount) state.assignments.push(null);
+    state.assignments.length = slotCount;
+  }
+  rerender();
+  persistLayout();
+}
+
+export function focusedSession(): string | null {
+  return focusedSessionId;
+}
+
+function persistLayout(): void {
+  if (hydrating) return;
+  if (saveTimer !== null) clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => {
+    invoke("save_layout_state", { layout: state }).catch(e =>
+      console.warn("save_layout_state failed:", e),
+    );
+    saveTimer = null;
+  }, 250);
+}
+
+function slotsForMode(mode: LayoutMode): number {
+  switch (mode) {
+    case "fixed_1x2": return 2;
+    case "fixed_2x2": return 4;
+    case "fixed_3x3": return 9;
+    default: return 0;
+  }
+}
+
+function gridClassForMode(mode: LayoutMode): string {
+  switch (mode) {
+    case "fixed_1x2": return "grid-1x2";
+    case "fixed_2x2": return "grid-2x2";
+    case "fixed_3x3": return "grid-3x3";
+    default: return "grid-1x1";
+  }
+}
+
+// Auto / Fixed renderers — implemented in T15 / T16.
+function rerender(): void {
+  if (!panesContainer) return;
+  if (state.mode === "auto") {
+    renderAuto();
+  } else {
+    renderFixed();
+  }
+}
+
+function visibleSessionsAuto(): SessionEntry[] {
+  return getAllSessions(); // sorted by lastEventAtMs desc
+}
+
+function gridClassForCount(n: number): string {
+  if (n <= 1) return "grid-1x1";
+  if (n === 2) return "grid-1x2";
+  if (n <= 4) return "grid-2x2";
+  if (n <= 6) return "grid-3x2";
+  if (n <= 9) return "grid-3x3";
+  return "grid-4x4";
+}
+
+function renderAuto(): void {
+  if (!panesContainer) return;
+  const visible = visibleSessionsAuto();
+  panesContainer.className = `panes ${gridClassForCount(visible.length)}`;
+  reconcilePanes(visible.map(s => s.sessionId));
+}
+
+function reconcilePanes(orderedSessionIds: string[]): void {
+  if (!panesContainer) return;
+  // Detach existing panes from the container (kept alive via SessionEntry.paneEl).
+  // Then re-attach them in the order the layout dictates.
+  panesContainer.innerHTML = "";
+  for (const sessionId of orderedSessionIds) {
+    const entry = findSession(sessionId);
+    if (!entry) continue;
+    let pane: HTMLDivElement | null = entry.paneEl;
+    if (!pane) {
+      pane = createResumablePanePlaceholder(entry);
+      entry.paneEl = pane;
+    }
+    pane.style.display = ""; // Plan 6: layout owns visibility (clears Plan 5's display:none)
+    panesContainer.appendChild(pane);
+    if (entry.termHandle) attachLiveClickHandler(pane, entry.sessionId);
+    if (entry.termHandle) entry.termHandle.fit.fit();
+  }
+  applyFocusBorder();
+}
+
+function createResumablePanePlaceholder(entry: SessionEntry): HTMLDivElement {
+  const pane = document.createElement("div");
+  pane.className = "pane resumable";
+  pane.dataset.sessionId = entry.sessionId;
+  pane.innerHTML = `
+    <div class="resumable-content">
+      <div class="resumable-name">${escapeHtml(entry.name)}</div>
+      <div class="resumable-hint">Click to resume</div>
+    </div>
+  `;
+  pane.addEventListener("click", () => {
+    if (pane.classList.contains("resumable") && panesContainer) {
+      mountAndResumeSession(entry.sessionId, panesContainer).catch(err =>
+        console.warn("mountAndResumeSession failed:", err),
+      );
+    }
+  });
+  return pane;
+}
+
+function applyFocusBorder(): void {
+  if (!panesContainer) return;
+  panesContainer.querySelectorAll<HTMLElement>(".pane.focused").forEach(el =>
+    el.classList.remove("focused"),
+  );
+  if (focusedSessionId) {
+    const pane = panesContainer.querySelector<HTMLElement>(
+      `.pane[data-session-id="${focusedSessionId}"]`,
+    );
+    if (pane) pane.classList.add("focused");
+  }
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function renderFixed(): void {
+  if (!panesContainer) return;
+  const slotCount = slotsForMode(state.mode);
+  while (state.assignments.length < slotCount) state.assignments.push(null);
+  state.assignments.length = slotCount;
+  panesContainer.className = `panes ${gridClassForMode(state.mode)}`;
+  reconcileSlots();
+}
+
+function reconcileSlots(): void {
+  if (!panesContainer) return;
+  panesContainer.innerHTML = "";
+  state.assignments.forEach((sessionId, idx) => {
+    if (sessionId) {
+      const entry = findSession(sessionId);
+      if (!entry) {
+        // Stale assignment — clear and render an empty slot.
+        state.assignments[idx] = null;
+        panesContainer!.appendChild(buildEmptySlot(idx));
+        persistLayout();
+        return;
+      }
+      let pane: HTMLDivElement | null = entry.paneEl;
+      if (!pane) {
+        pane = createResumablePanePlaceholder(entry);
+        entry.paneEl = pane;
+      }
+      pane.style.display = ""; // Plan 6: layout owns visibility (clears Plan 5's display:none)
+      panesContainer!.appendChild(pane);
+      if (entry.termHandle) attachLiveClickHandler(pane, entry.sessionId);
+      if (entry.termHandle) entry.termHandle.fit.fit();
+    } else {
+      panesContainer!.appendChild(buildEmptySlot(idx));
+    }
+  });
+  applyFocusBorder();
+}
+
+function buildEmptySlot(slotIdx: number): HTMLDivElement {
+  const slot = document.createElement("div");
+  slot.className = "pane empty";
+  slot.dataset.slotIdx = String(slotIdx);
+  const candidates = unassignedSessions();
+  if (candidates.length === 0) {
+    slot.classList.add("disabled");
+    slot.innerHTML = `
+      <div class="empty-content">
+        <div class="empty-hint">＋ Empty slot</div>
+        <div class="empty-detail">No unassigned sessions</div>
+      </div>
+    `;
+  } else {
+    slot.innerHTML = `
+      <div class="empty-content">
+        <div class="empty-hint">＋ Click to assign a session</div>
+        <div class="empty-detail">${candidates.length} session(s) available</div>
+      </div>
+    `;
+    slot.addEventListener("click", () => handleEmptySlotClick(slotIdx));
+  }
+  return slot;
+}
+
+async function handleEmptySlotClick(slotIdx: number): Promise<void> {
+  const candidates = unassignedSessions();
+  if (candidates.length === 0) return;
+  const picked = await openSlotPicker(slotIdx, candidates);
+  if (picked) {
+    assignSessionToSlot(picked, slotIdx);
+  }
+}
+
+// Stubs for downstream tasks.
+export function onSessionAdded(sessionId: string): void {
+  if (state.mode !== "auto") {
+    // Fixed mode: auto-fill the first empty slot if any.
+    const idx = state.assignments.findIndex(s => s === null);
+    if (idx >= 0) {
+      state.assignments[idx] = sessionId;
+    }
+  }
+  rerender();
+  persistLayout();
+}
+
+export function onSessionRemoved(sessionId: string): void {
+  if (state.mode !== "auto") {
+    const idx = state.assignments.indexOf(sessionId);
+    if (idx >= 0) state.assignments[idx] = null;
+  }
+  if (focusedSessionId === sessionId) focusedSessionId = null;
+  rerender();
+  persistLayout();
+}
+
+export function onSessionStateChanged(_sessionId: string): void {
+  // Auto mode: re-render if a Resumable session became live or vice versa.
+  // (Cheap; full re-render only swaps DOM order.)
+  rerender();
+}
+
+export function handleSidebarClick(sessionId: string): void {
+  const entry = findSession(sessionId);
+  if (!entry || !panesContainer) return;
+  const pane = panesContainer.querySelector<HTMLElement>(
+    `.pane[data-session-id="${sessionId}"]`,
+  );
+  if (pane) {
+    // Pane already in the layout — just focus it.
+    if (pane.classList.contains("resumable")) {
+      // Resumable pane — clicking it (or the row) should resume.
+      mountAndResumeSession(sessionId, panesContainer).catch(err =>
+        console.warn("mountAndResumeSession failed:", err),
+      );
+    } else {
+      focusPane(sessionId);
+    }
+    return;
+  }
+  // Pane not in layout. In Auto mode, this shouldn't happen (rerender will
+  // make it visible). In Fixed mode, try to assign to an empty slot.
+  if (state.mode !== "auto") {
+    const emptyIdx = state.assignments.findIndex(s => s === null);
+    if (emptyIdx >= 0) {
+      assignSessionToSlot(sessionId, emptyIdx);
+    }
+    // If all slots full, no-op for v1. User has to free a slot first.
+  }
+}
+
+export function highlightPaneForRow(sessionId: string, on: boolean): void {
+  if (!panesContainer) return;
+  const pane = panesContainer.querySelector<HTMLElement>(
+    `.pane[data-session-id="${sessionId}"]`,
+  );
+  if (!pane) return;
+  if (on) pane.classList.add("row-hover-target");
+  else pane.classList.remove("row-hover-target");
+}
+
+export function focusPane(sessionId: string): void {
+  if (focusedSessionId === sessionId) return;
+  focusedSessionId = sessionId;
+  applyFocusBorder();
+  // xterm focus
+  const entry = findSession(sessionId);
+  if (entry?.termHandle) {
+    entry.termHandle.term.focus();
+  }
+  // Plan 6 spec: sidebar .active class follows the focused pane.
+  // setActiveSession will call back into focusPane(sessionId), but the
+  // early-return guard above (focusedSessionId === sessionId) already
+  // matches at that point, so the recursion terminates immediately.
+  setActiveSession(sessionId);
+}
+
+function attachLiveClickHandler(pane: HTMLElement, sessionId: string): void {
+  if (pane.dataset.liveClickAttached === "true") return;
+  pane.dataset.liveClickAttached = "true";
+  pane.addEventListener("click", e => {
+    if (pane.classList.contains("resumable")) return;
+    if (pane.classList.contains("empty")) return;
+    e.stopPropagation();
+    focusPane(sessionId);
+  });
+}
+
+export function assignSessionToSlot(sessionId: string, slotIdx: number): void {
+  if (state.mode === "auto") return;
+  if (slotIdx < 0 || slotIdx >= state.assignments.length) return;
+  // If the session is already assigned to another slot, clear that one.
+  const existingIdx = state.assignments.indexOf(sessionId);
+  if (existingIdx >= 0 && existingIdx !== slotIdx) {
+    state.assignments[existingIdx] = null;
+  }
+  state.assignments[slotIdx] = sessionId;
+  rerender();
+  persistLayout();
+}
+
+// Helpers used by later tasks.
+export function unassignedSessions(): SlotCandidate[] {
+  const assigned = new Set(state.assignments.filter((s): s is string => s !== null));
+  return getAllSessions()
+    .filter(s => !assigned.has(s.sessionId))
+    .map(s => ({
+      sessionId: s.sessionId,
+      name: s.name,
+      state: s.lastState,
+    }));
+}

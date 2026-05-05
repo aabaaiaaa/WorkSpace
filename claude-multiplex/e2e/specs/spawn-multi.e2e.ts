@@ -1,44 +1,36 @@
-import { browser, $, $$ } from "@wdio/globals";
+import { $, $$ } from "@wdio/globals";
 import { expect } from "chai";
 import { setTimeout as wait } from "node:timers/promises";
+import { resetTestState, writeTestSettings, waitForAppReady, spawnSession } from "../helpers/spawn";
 
 describe("multi-session spawn", () => {
-  it("spawns two sessions and renders a row per session", async () => {
-    // tauri-driver sometimes opens the WebView on about:blank before the app
-    // navigates to tauri.localhost/. Wait for the real page to be loaded first.
-    await browser.waitUntil(
-      async () => {
-        const url = await browser.getUrl();
-        return !url.startsWith("about:");
-      },
-      { timeout: 15000, timeoutMsg: "expected page to navigate away from about:blank" },
-    );
-    await $("#spawn").waitForExist({ timeout: 10000 });
+  it("spawns two sessions and renders a row per session + grid-1x2 panes", async () => {
+    resetTestState();
+    writeTestSettings({
+      cmd: "cmd.exe",
+      defaultArgs: ["/c", "ping", "-n", "60", "-w", "1000", "127.0.0.1"],
+    });
 
-    // Use cmd.exe (always present on Windows) rather than the "claude" default.
-    await $("#cmd").setValue("cmd.exe");
-    await $("#args").setValue("/c timeout 60");
-    await $("#cwd").setValue("C:\\Windows");
-    await $("#spawn").click();
+    await waitForAppReady();
+
+    await spawnSession("C:\\Windows");
     await wait(500);
-
-    await $("#cwd").setValue("C:\\Windows\\System32");
-    await $("#spawn").click();
+    await spawnSession("C:\\Windows\\System32");
     await wait(500);
 
     const rows = await $$(".session-row");
     expect(rows.length).to.equal(2, `expected 2 rows, got ${rows.length}`);
 
-    const panes = await $$(".pane");
-    let visibleCount = 0;
-    for (const pane of panes) {
-      const display = await pane.getCSSProperty("display");
-      if (display.value !== "none") visibleCount += 1;
-    }
-    expect(visibleCount).to.equal(1, `expected 1 visible pane, got ${visibleCount}`);
+    // Plan 6 Auto mode: 2 sessions → grid-1x2 with both panes visible.
+    const panesContainer = await $("#panes");
+    const cls = (await panesContainer.getAttribute("class")) ?? "";
+    expect(cls).to.include("grid-1x2");
+
+    const panes = await $$("#panes .pane");
+    expect(panes.length).to.equal(2, `expected 2 panes in #panes, got ${panes.length}`);
   });
 
-  it("clicking an inactive row swaps the visible pane", async () => {
+  it("clicking an inactive row focuses the corresponding pane and marks the row active", async () => {
     const rows = await $$(".session-row");
     expect(rows.length).to.be.greaterThan(1);
 
@@ -57,11 +49,12 @@ describe("multi-session spawn", () => {
     await inactiveRow.click();
     await wait(300);
 
+    // Plan 6 (C1 fix): clicking a row sets .active on the row AND .focused on the pane.
     const activeRow = await $(`.session-row[data-session-id="${sessionId}"].active`);
     await activeRow.waitForExist({ timeout: 3000 });
 
     const correspondingPane = await $(`.pane[data-session-id="${sessionId}"]`);
-    const display = await correspondingPane.getCSSProperty("display");
-    expect(display.value).to.not.equal("none");
+    const paneCls = (await correspondingPane.getAttribute("class")) ?? "";
+    expect(paneCls).to.include("focused");
   });
 });

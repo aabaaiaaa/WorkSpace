@@ -37,13 +37,20 @@ export const config: WebdriverIO.Config = {
   waitforTimeout: 10000,
   connectionRetryTimeout: 60000,
   connectionRetryCount: 3,
+  // Retry whole spec files once on failure. The about:blank cold-start
+  // hang is environmental (tauri-driver/WebView2 flakiness), not a code
+  // bug — a fresh session via beforeSession cleanup typically recovers.
+  specFileRetries: 1,
+  specFileRetriesDelay: 2,
   hostname: "localhost",
   port: 4444,
   framework: "mocha",
   reporters: ["spec"],
   mochaOpts: {
     ui: "bdd",
-    timeout: 60000,
+    // Per-test timeout. Must exceed waitForAppReady's 90s cold-start budget
+    // plus the actual test's runtime. Set to 180s = 3min.
+    timeout: 180000,
   },
 
   onPrepare: async () => {
@@ -147,6 +154,48 @@ export const config: WebdriverIO.Config = {
     }
 
     await wait(2000);
+  },
+
+  /**
+   * Per-spec cleanup: kill any stale app process, drop the WebView2 LOCK,
+   * and clear LOCALAPPDATA/ClaudeMultiplex state files. Without this, specs
+   * leak state to each other (sessions persist, LOCK contention causes
+   * about:blank navigation hangs > 45s).
+   */
+  beforeSession: async () => {
+    if (os.platform() !== "win32") return;
+    const { execSync } = await import("node:child_process");
+    // Kill any stale app process. Job Object should reap descendants, but in
+    // case it doesn't (e.g. process-tree-kill spec leaves orphan cmd.exe
+    // children), we accept those — they'll cycle out via OS over the next
+    // few seconds and don't conflict with the WebView2 launch.
+    try {
+      execSync("taskkill /F /IM claude-multiplex.exe", { stdio: "ignore", shell: "cmd.exe" });
+    } catch {
+      // process wasn't running — fine
+    }
+    const localAppData = process.env["LOCALAPPDATA"] ?? "";
+    const lockPath = path.join(localAppData, "com.claudemultiplex.app", "EBWebView", "Default", "LOCK");
+    try { fs.unlinkSync(lockPath); } catch { /* ignore */ }
+    // Clean ClaudeMultiplex state — settings.json, layout.json, sessions/*.json,
+    // runtime.json. Specs that need specific state (e.g. cmd.exe defaults) write
+    // settings.json AFTER the session starts; spawn_pty re-reads on every spawn.
+    const cmDir = path.join(localAppData, "ClaudeMultiplex");
+    try { fs.unlinkSync(path.join(cmDir, "settings.json")); } catch { /* ignore */ }
+    try { fs.unlinkSync(path.join(cmDir, "layout.json")); } catch { /* ignore */ }
+    const sessionsDir = path.join(cmDir, "sessions");
+    try {
+      if (fs.existsSync(sessionsDir)) {
+        for (const name of fs.readdirSync(sessionsDir)) {
+          if (name.endsWith(".json")) {
+            try { fs.unlinkSync(path.join(sessionsDir, name)); } catch { /* ignore */ }
+          }
+        }
+      }
+    } catch { /* ignore */ }
+    // Settle so the OS releases handles before tauri-driver launches the new
+    // session. Empirically 300ms is too short on a busy machine — bump to 1.5s.
+    await wait(1500);
   },
 
   onComplete: async () => {

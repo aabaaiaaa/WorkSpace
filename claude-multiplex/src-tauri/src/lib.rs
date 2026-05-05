@@ -2,11 +2,13 @@ pub mod commands;
 pub mod dispatch;
 pub mod hook_server;
 pub mod job_object;
+pub mod layout_state;
 pub mod lifecycle;
 pub mod paths;
 pub mod persistence;
 pub mod pty;
 pub mod scrollback;
+pub mod settings;
 pub mod settings_patcher;
 pub mod state_store;
 pub mod tracing_init;
@@ -19,6 +21,7 @@ use tauri::{Emitter, Manager};
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(Arc::new(Store::new()))
         .invoke_handler(tauri::generate_handler![
             commands::spawn_pty,
@@ -33,6 +36,10 @@ pub fn run() {
             commands::mark_session_ready,
             commands::get_scrollback,
             commands::resume_session,
+            commands::get_settings,
+            commands::save_settings,
+            commands::get_layout_state,
+            commands::save_layout_state,
         ])
         .setup(|app| {
             // Initialize tracing first so subsequent setup work logs through it.
