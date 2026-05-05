@@ -7,6 +7,7 @@ pub mod paths;
 pub mod persistence;
 pub mod pty;
 pub mod scrollback;
+pub mod settings;
 pub mod settings_patcher;
 pub mod state_store;
 pub mod tracing_init;
