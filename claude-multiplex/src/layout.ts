@@ -132,6 +132,7 @@ function reconcilePanes(orderedSessionIds: string[]): void {
       pane = createResumablePanePlaceholder(entry);
       entry.paneEl = pane;
     }
+    pane.style.display = ""; // Plan 6: layout owns visibility (clears Plan 5's display:none)
     panesContainer.appendChild(pane);
     if (entry.termHandle) entry.termHandle.fit.fit();
   }
