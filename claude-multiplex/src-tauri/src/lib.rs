@@ -32,6 +32,7 @@ pub fn run() {
             commands::list_sessions,
             commands::mark_session_ready,
             commands::get_scrollback,
+            commands::resume_session,
         ])
         .setup(|app| {
             // Initialize tracing first so subsequent setup work logs through it.

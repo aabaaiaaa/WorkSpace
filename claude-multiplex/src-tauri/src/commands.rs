@@ -338,6 +338,192 @@ pub fn close_session(
     }
 }
 
+/// Spawns `<persisted cmd> <persisted args...> --resume <claude_session_id>`
+/// against an existing Resumable record (live = None). On success the record
+/// is updated with a fresh LiveSession and dispatched ResumeClicked, which
+/// transitions Resumable → Spawning. The watcher + emitter threads are
+/// spawned identically to spawn_pty's. If claude_session_id is None the
+/// retry-style fresh spawn is used (no --resume flag).
+#[tauri::command]
+pub fn resume_session(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<Store>>,
+    removed_emit: tauri::State<'_, RemovedEmit>,
+    emit: tauri::State<'_, hook_server::EmitFn>,
+    session_id: String,
+) -> Result<(), String> {
+    use crate::scrollback::{ScrollbackBuffer, DEFAULT_CAP};
+    use std::sync::atomic::Ordering;
+
+    // Snapshot persisted-context fields. Sanity-check the record exists and
+    // is currently Resumable (live = None).
+    let (cmd, args, cwd, env, claude_session_id) = {
+        let sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
+        let record = sessions
+            .get(&session_id)
+            .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
+        if record.live.is_some() {
+            return Err(format!("session {session_id} is already live; cannot resume"));
+        }
+        (
+            record.cmd.clone(),
+            record.args.clone(),
+            record.cwd.clone(),
+            record.env.clone(),
+            record.claude_session_id.clone(),
+        )
+    };
+
+    // Build resume args: original args + --resume <id> if available.
+    let mut resume_args = args.clone();
+    if let Some(id) = claude_session_id.as_ref() {
+        resume_args.push("--resume".to_string());
+        resume_args.push(id.clone());
+    }
+    let mut env_with_id: Vec<(String, String)> = env.clone();
+    env_with_id.push(("CLAUDE_MULTIPLEX_SESSION_ID".to_string(), session_id.clone()));
+
+    // Spawn the PTY (and Job Object). Default to 80x24 — frontend's
+    // term.onResize → pty_resize will sync the actual dimensions
+    // immediately after mount (Plan 4 fix).
+    let scrollback = Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP)));
+    let resume_args_ref: Vec<&str> = resume_args.iter().map(|s| s.as_str()).collect();
+    let (session, rx, job) = pty::spawn(
+        &cmd,
+        &resume_args_ref,
+        &cwd,
+        &env_with_id,
+        80,
+        24,
+        scrollback.clone(),
+    )
+    .map_err(|e| format!("spawn failed: {e}"))?;
+
+    let child_pid = session
+        .pid()
+        .ok_or_else(|| "could not capture child PID for resume watcher".to_string())?;
+    let job_for_watcher = Arc::clone(&job);
+    let ready_flag = Arc::new(AtomicBool::new(false));
+
+    // Update the existing record with the fresh LiveSession.
+    {
+        let mut sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
+        let record = sessions
+            .get_mut(&session_id)
+            .ok_or_else(|| format!("session_id vanished mid-resume: {session_id}"))?;
+        record.live = Some(LiveSession {
+            pty: session,
+            ready: ready_flag.clone(),
+            job,
+            scrollback: scrollback.clone(),
+            pid: child_pid,
+        });
+    }
+
+    // Watcher thread (same body as spawn_pty's).
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE,
+        };
+        let watcher_session_id = session_id.clone();
+        let watcher_store: Arc<Store> = state.inner().clone();
+        let watcher_removed_emit: RemovedEmit = removed_emit.inner().clone();
+        let watcher_emit: hook_server::EmitFn = emit.inner().clone();
+        thread::spawn(move || {
+            let h = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, child_pid) };
+            if h.is_null() {
+                tracing::warn!(pid = child_pid, "resume watcher: OpenProcess failed");
+                return;
+            }
+            let result = unsafe { WaitForSingleObject(h, INFINITE) };
+            unsafe { CloseHandle(h) };
+            if result != WAIT_OBJECT_0 {
+                tracing::warn!(pid = child_pid, result, "resume watcher: WaitForSingleObject unexpected result");
+                return;
+            }
+            // Pid-match guard added in T11. For now, always dispatch.
+            tracing::info!(
+                pid = child_pid,
+                session = %watcher_session_id,
+                "resume watcher: child exited; reaping job + dispatching ChildExitNonZero"
+            );
+            if let Err(e) = job_for_watcher.terminate() {
+                tracing::warn!(pid = child_pid, error = ?e, "resume watcher: job.terminate failed");
+            }
+            let _ = crate::dispatch::dispatch_event(
+                &watcher_store,
+                &watcher_session_id,
+                HookEvent::ChildExitNonZero,
+                None,
+                &watcher_emit,
+                &watcher_removed_emit,
+            );
+        });
+    }
+
+    // Emitter thread (same body as spawn_pty's).
+    let app_clone = app.clone();
+    let session_id_for_thread = session_id.clone();
+    let store_for_thread: Arc<Store> = state.inner().clone();
+    let removed_emit_for_thread: RemovedEmit = removed_emit.inner().clone();
+    let emit_for_thread: hook_server::EmitFn = emit.inner().clone();
+    let pty_data_topic = format!("pty:data:{}", session_id_for_thread);
+    let pty_exit_topic = format!("pty:exit:{}", session_id_for_thread);
+    let ready_for_thread = ready_flag.clone();
+    thread::spawn(move || {
+        tracing::info!(session = %session_id_for_thread, "resume emitter thread start");
+        while !ready_for_thread.load(Ordering::Acquire) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        tracing::info!(session = %session_id_for_thread, "resume emitter thread frontend-ready, beginning byte pump");
+
+        let mut total_bytes: usize = 0;
+        let mut chunks: usize = 0;
+        while let Ok(chunk) = rx.recv() {
+            chunks += 1;
+            total_bytes += chunk.len();
+            let _ = app_clone.emit(&pty_data_topic, &chunk);
+        }
+        tracing::info!(session = %session_id_for_thread, total_bytes, chunks, "resume emitter thread EOF");
+        let _ = app_clone.emit(&pty_exit_topic, ());
+
+        let exit_code = {
+            let sessions = match store_for_thread.sessions.lock() {
+                Ok(s) => s,
+                Err(_) => return,
+            };
+            sessions
+                .get(&session_id_for_thread)
+                .and_then(|r| r.live.as_ref())
+                .and_then(|l| l.pty.wait_exit_code())
+        };
+        let event = match exit_code {
+            Some(0) => HookEvent::SessionEnd,
+            _ => HookEvent::ChildExitNonZero,
+        };
+        let _ = crate::dispatch::dispatch_event(
+            &store_for_thread,
+            &session_id_for_thread,
+            event,
+            None,
+            &emit_for_thread,
+            &removed_emit_for_thread,
+        );
+    });
+
+    // Drive the state machine: Resumable → Spawning.
+    let _ = crate::dispatch::dispatch_event(
+        state.inner(),
+        &session_id,
+        HookEvent::ResumeClicked,
+        None,
+        emit.inner(),
+        removed_emit.inner(),
+    );
+    Ok(())
+}
+
 fn settings_path() -> Result<PathBuf, String> {
     let home = std::env::var("USERPROFILE").map_err(|_| "USERPROFILE not set".to_string())?;
     Ok(Path::new(&home).join(".claude").join("settings.json"))
