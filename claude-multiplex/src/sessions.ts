@@ -51,7 +51,7 @@ export function getActiveSessionId(): string | null {
 
 export async function addSession(
   payload: SessionAddedPayload,
-  panesContainer: HTMLElement,
+  _panesContainer: HTMLElement,
 ): Promise<void> {
   if (sessions.has(payload.session_id)) return;
 
@@ -75,19 +75,20 @@ export async function addSession(
     return;
   }
 
-  await mountLiveSession(payload, panesContainer);
+  await mountLiveSession(payload);
+  // _panesContainer is no longer needed at this layer (Plan 6 — layout owns
+  // pane placement); kept for callers that still pass it through.
 }
 
 async function mountLiveSession(
   payload: SessionAddedPayload,
-  panesContainer: HTMLElement,
 ): Promise<void> {
-  // Mount a fresh xterm into a hidden pane div.
+  // Plan 6: layout.ts owns pane placement. Create the paneEl detached;
+  // layout.onSessionAdded() will append it to the panes container.
   const paneEl = document.createElement("div");
-  paneEl.className = "pane";
+  paneEl.className = "pane live";
   paneEl.dataset.sessionId = payload.session_id;
-  paneEl.style.display = "none";
-  panesContainer.appendChild(paneEl);
+  // NOTE: not appending to panesContainer here — layout module does that.
 
   const termHandle = mountTerminal(paneEl);
   // Expose the terminal handle on the pane element so e2e tests can read
@@ -374,26 +375,10 @@ export async function mountAndResumeSession(
 }
 
 export function setActiveSession(sessionId: string | null): void {
-  // Hide previous active pane. Resumable entries have paneEl=null until the
-  // user clicks to resume — guard against that.
-  if (activeSessionId) {
-    const prev = sessions.get(activeSessionId);
-    if (prev && prev.paneEl) prev.paneEl.style.display = "none";
-  }
-
-  // Show new active pane. Resumable rows skip the pane swap (no pane to
-  // show); the row stays visible in the sidebar with its dimmed Resumable
-  // visual until the user body-clicks to mount + resume.
   activeSessionId = sessionId;
   if (sessionId) {
-    const next = sessions.get(sessionId);
-    if (next && next.paneEl && next.termHandle) {
-      next.paneEl.style.display = "block";
-      next.termHandle.fit.fit();
-      next.termHandle.term.focus();
-    }
+    layout.focusPane(sessionId);
   }
-
   refreshActiveHighlight();
 }
 
