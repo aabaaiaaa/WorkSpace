@@ -131,6 +131,7 @@ function reconcilePanes(orderedSessionIds: string[]): void {
     }
     pane.style.display = ""; // Plan 6: layout owns visibility (clears Plan 5's display:none)
     panesContainer.appendChild(pane);
+    if (entry.termHandle) attachLiveClickHandler(pane, entry.sessionId);
     if (entry.termHandle) entry.termHandle.fit.fit();
   }
   applyFocusBorder();
@@ -206,6 +207,7 @@ function reconcileSlots(): void {
       }
       pane.style.display = ""; // Plan 6: layout owns visibility (clears Plan 5's display:none)
       panesContainer!.appendChild(pane);
+      if (entry.termHandle) attachLiveClickHandler(pane, entry.sessionId);
       if (entry.termHandle) entry.termHandle.fit.fit();
     } else {
       panesContainer!.appendChild(buildEmptySlot(idx));
@@ -285,8 +287,28 @@ export function highlightPaneForRow(_sessionId: string, _on: boolean): void {
   // Implemented in Task 20
 }
 
-export function focusPane(_sessionId: string): void {
-  // Implemented in Task 19
+export function focusPane(sessionId: string): void {
+  if (focusedSessionId === sessionId) return;
+  focusedSessionId = sessionId;
+  applyFocusBorder();
+  // xterm focus
+  const entry = findSession(sessionId);
+  if (entry?.termHandle) {
+    entry.termHandle.term.focus();
+  }
+  // Sidebar's .active class follows the focused pane.
+  // (The sidebar's setActiveSession routes through here in Plan 6.)
+}
+
+function attachLiveClickHandler(pane: HTMLElement, sessionId: string): void {
+  if (pane.dataset.liveClickAttached === "true") return;
+  pane.dataset.liveClickAttached = "true";
+  pane.addEventListener("click", e => {
+    if (pane.classList.contains("resumable")) return;
+    if (pane.classList.contains("empty")) return;
+    e.stopPropagation();
+    focusPane(sessionId);
+  });
 }
 
 export function assignSessionToSlot(sessionId: string, slotIdx: number): void {
