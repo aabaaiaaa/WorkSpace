@@ -389,8 +389,15 @@ export function removeSession(sessionId: string): void {
   entry.unlistens.data();
   entry.unlistens.exit();
   entry.unlistens.state();
-  entry.termHandle.term.dispose();
-  entry.paneEl.remove();
+  // Resumable rows that have never been mounted (paneEl/termHandle were
+  // initialized to null in addSession's lightweight branch) have nothing
+  // to dispose. Only dispose if the live mount actually happened.
+  if (entry.termHandle) {
+    entry.termHandle.term.dispose();
+  }
+  if (entry.paneEl) {
+    entry.paneEl.remove();
+  }
   sessions.delete(sessionId);
   removeSessionRow(sessionId);
 
