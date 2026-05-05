@@ -149,6 +149,43 @@ export const config: WebdriverIO.Config = {
     await wait(2000);
   },
 
+  /**
+   * Per-spec cleanup: kill any stale app process, drop the WebView2 LOCK,
+   * and clear LOCALAPPDATA/ClaudeMultiplex state files. Without this, specs
+   * leak state to each other (sessions persist, LOCK contention causes
+   * about:blank navigation hangs > 45s).
+   */
+  beforeSession: async () => {
+    if (os.platform() !== "win32") return;
+    const { execSync } = await import("node:child_process");
+    try {
+      execSync("taskkill /F /IM claude-multiplex.exe", { stdio: "ignore", shell: "cmd.exe" });
+    } catch {
+      // process wasn't running — fine
+    }
+    const localAppData = process.env["LOCALAPPDATA"] ?? "";
+    const lockPath = path.join(localAppData, "com.claudemultiplex.app", "EBWebView", "Default", "LOCK");
+    try { fs.unlinkSync(lockPath); } catch { /* ignore */ }
+    // Clean ClaudeMultiplex state — settings.json, layout.json, sessions/*.json,
+    // runtime.json. Specs that need specific state (e.g. cmd.exe defaults) write
+    // settings.json AFTER the session starts; spawn_pty re-reads on every spawn.
+    const cmDir = path.join(localAppData, "ClaudeMultiplex");
+    try { fs.unlinkSync(path.join(cmDir, "settings.json")); } catch { /* ignore */ }
+    try { fs.unlinkSync(path.join(cmDir, "layout.json")); } catch { /* ignore */ }
+    const sessionsDir = path.join(cmDir, "sessions");
+    try {
+      if (fs.existsSync(sessionsDir)) {
+        for (const name of fs.readdirSync(sessionsDir)) {
+          if (name.endsWith(".json")) {
+            try { fs.unlinkSync(path.join(sessionsDir, name)); } catch { /* ignore */ }
+          }
+        }
+      }
+    } catch { /* ignore */ }
+    // Brief settle so the OS releases handles before tauri-driver launches the new session.
+    await wait(300);
+  },
+
   onComplete: async () => {
     if (tauriDriver && !tauriDriver.killed) {
       tauriDriver.kill();
