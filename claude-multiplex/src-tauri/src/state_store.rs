@@ -24,6 +24,7 @@ pub enum State {
     Attention,
     Closed,
     Error,
+    Resumable,
 }
 
 pub struct SessionRecord {
@@ -66,6 +67,9 @@ pub enum HookEvent {
     /// scenario until the user submits a follow-up prompt, so the frontend
     /// dispatches this event directly via the `mark_interrupt` Tauri command.
     UserInterrupt,
+    /// Frontend-driven: user body-clicked a Resumable row to resume the
+    /// session via `claude --resume`. Triggers (Resumable, ResumeClicked) -> Spawning.
+    ResumeClicked,
 }
 
 #[must_use = "transition() returns the next state; discarding it is a bug"]
@@ -78,19 +82,22 @@ pub fn transition(current: State, event: HookEvent) -> State {
         (Spawning, SessionStart) => Idle,
         (Idle | Waiting | Attention, UserPromptSubmit) => Processing,
         (Processing, Notification) => Attention,
-        // UserPromptSubmit from Attention is already covered by the arm above; only
-        // PostToolUse needs an Attention-specific arm.
+        // PostToolUse from Attention transitions to Processing (user approved permission).
         (Attention, PostToolUse) => Processing,
+        // PostToolUse from Processing is a no-op (tool calls during a normal
+        // turn fire PostToolUse; we're already Processing). Without this arm
+        // the transition() warns spuriously per tool call. Plan 5 fix.
+        (Processing, PostToolUse) => Processing,
         // Stop fires both on natural turn end (Processing) and after the user
-        // resolves a permission prompt (Attention) — the deny path stops claude
-        // immediately without firing PostToolUse, so we have to handle it here.
+        // resolves a permission prompt (Attention).
         (Processing | Attention, Stop) => Waiting,
         (Processing, UserInterrupt) => Attention,
-        // Esc while in Attention (e.g., dismissing a permission prompt without
-        // letting claude generate an acknowledgment) doesn't fire any hook from
-        // claude, so the frontend dispatches UserInterrupt to take us out of
-        // the stuck-on-amber state.
         (Attention, UserInterrupt) => Waiting,
+        // Notification while Waiting (e.g., permission prompt arrives while
+        // user is mid-think after a Stop). Plan 5 fix.
+        (Waiting, Notification) => Attention,
+        // User body-clicked a Resumable row → start the resume spawn.
+        (Resumable, ResumeClicked) => Spawning,
         _ => {
             tracing::warn!(?current, ?event, "no transition defined; staying put");
             current
@@ -122,6 +129,10 @@ mod tests {
             (Processing, ChildExitNonZero, Error),
             (Processing, UserInterrupt, Attention),
             (Attention, UserInterrupt, Waiting),
+            // Plan 5 additions:
+            (Processing, PostToolUse, Processing),
+            (Waiting, Notification, Attention),
+            (Resumable, ResumeClicked, Spawning),
         ]
     }
 
@@ -137,8 +148,8 @@ mod tests {
     fn all_undefined_non_terminal_pairs_are_noops() {
         use HookEvent::*;
         use State::*;
-        let states = [Spawning, Idle, Processing, Waiting, Attention, Closed, Error];
-        let events = [SessionStart, UserPromptSubmit, Notification, PostToolUse, Stop, UserInterrupt];
+        let states = [Spawning, Idle, Processing, Waiting, Attention, Closed, Error, Resumable];
+        let events = [SessionStart, UserPromptSubmit, Notification, PostToolUse, Stop, UserInterrupt, ResumeClicked];
         // SessionEnd and ChildExitNonZero are intentionally excluded — they apply to all
         // states by spec ("any → Closed", "any → Error") and are exhaustively covered
         // by `defined_transitions_match_table` plus the `_, SessionEnd` / `_, ChildExitNonZero`
