@@ -1,12 +1,13 @@
-use crate::hook_server::StateChange;
-use crate::lifecycle::{self, RemovedEmit};
+use crate::hook_server;
+use crate::lifecycle::RemovedEmit;
 use crate::pty;
+use crate::scrollback::{ScrollbackBuffer, DEFAULT_CAP};
 use crate::settings_patcher::{self, HookHealth};
 use crate::state_store::{self, HookEvent, SessionRecord, State, Store};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
@@ -29,8 +30,24 @@ pub fn spawn_pty(
     let mut env_with_id: Vec<(String, String)> = env.clone();
     env_with_id.push(("CLAUDE_MULTIPLEX_SESSION_ID".to_string(), session_id.clone()));
 
-    let (session, rx) = pty::spawn(&cmd, &args_ref, &cwd, &env_with_id, cols, rows)
-        .map_err(|e| format!("spawn failed: {e}"))?;
+    let scrollback = Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP)));
+    let (session, rx, job) = pty::spawn(
+        &cmd,
+        &args_ref,
+        &cwd,
+        &env_with_id,
+        cols,
+        rows,
+        scrollback.clone(),
+    )
+    .map_err(|e| format!("spawn failed: {e}"))?;
+
+    // Capture PID + clone the JobHandle Arc before the session moves into the
+    // SessionRecord literal below — the watcher thread needs both.
+    let child_pid = session
+        .pid()
+        .ok_or_else(|| "could not capture child PID for watcher".to_string())?;
+    let job_for_watcher = Arc::clone(&job);
 
     // Single timestamp shared between the SessionRecord and the session:added
     // payload so the frontend's SessionEntry and the rehydrated value from
@@ -38,6 +55,7 @@ pub fn spawn_pty(
     let spawn_ts = state_store::now_ms();
 
     let ready_flag = Arc::new(AtomicBool::new(false));
+    let session_name = cwd_basename(&cwd);
 
     state
         .sessions
@@ -49,18 +67,76 @@ pub fn spawn_pty(
             claude_session_id: None,
             pty: session,
             ready: ready_flag.clone(),
+            job,
+            scrollback: scrollback.clone(),
+            name: session_name.clone(),
         });
 
     // session:added — frontend creates a SessionEntry for this session.
     let info = SessionInfo {
         session_id: session_id.clone(),
-        name: cwd_basename(&cwd),
+        name: session_name.clone(),
         state: State::Spawning,
         claude_session_id: None,
         last_event_at_ms: spawn_ts,
     };
     if let Err(e) = app.emit("session:added", &info) {
         tracing::warn!(error = ?e, session_id = %session_id, "session:added emit failed");
+    }
+
+    // Watcher thread: detects external child-process exit (Task Manager kill,
+    // crash, clean exit before claude has run) and drives the state machine
+    // directly via dispatch_event. Without this watcher, ConPTY's master pipe
+    // does not EOF when descendant processes die, so the emitter thread's
+    // post-EOF dispatch never runs and the row stays in its previous state.
+    //
+    // The watcher uses Win32 WaitForSingleObject(child_pid, INFINITE) to block
+    // until the immediate child terminates. On exit it (a) terminates the job
+    // to reap any in-tree survivors and (b) dispatches ChildExitNonZero so the
+    // row transitions to Error and schedule_removal kicks off the 3s fade.
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE,
+        };
+        let watcher_session_id = session_id.clone();
+        let watcher_store: Arc<Store> = state.inner().clone();
+        let watcher_removed_emit: RemovedEmit = removed_emit.inner().clone();
+        let watcher_emit: hook_server::EmitFn = app
+            .state::<hook_server::EmitFn>()
+            .inner()
+            .clone();
+        thread::spawn(move || {
+            let h = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, child_pid) };
+            if h.is_null() {
+                tracing::warn!(pid = child_pid, "child watcher: OpenProcess failed");
+                return;
+            }
+            let result = unsafe { WaitForSingleObject(h, INFINITE) };
+            unsafe { CloseHandle(h) };
+            if result != WAIT_OBJECT_0 {
+                tracing::warn!(pid = child_pid, result, "child watcher: WaitForSingleObject unexpected result");
+                return;
+            }
+            tracing::info!(
+                pid = child_pid,
+                session = %watcher_session_id,
+                "child watcher: child exited; reaping job + dispatching ChildExitNonZero"
+            );
+            if let Err(e) = job_for_watcher.terminate() {
+                tracing::warn!(pid = child_pid, error = ?e, "child watcher: job.terminate failed");
+            }
+            // Drive the state machine even if the PTY pump stays blocked
+            // (ConPTY's master doesn't always EOF when slave processes die).
+            let _ = crate::dispatch::dispatch_event(
+                &watcher_store,
+                &watcher_session_id,
+                HookEvent::ChildExitNonZero,
+                None,
+                &watcher_emit,
+                &watcher_removed_emit,
+            );
+        });
     }
 
     let app_clone = app.clone();
@@ -71,12 +147,19 @@ pub fn spawn_pty(
     let pty_exit_topic = format!("pty:exit:{}", session_id_for_thread);
     let ready_for_thread = ready_flag.clone();
 
+    // Capture EmitFn for the emitter thread to dispatch state changes.
+    // Tauri's app.state() returns the same Arc; cloning is cheap.
+    let emit_for_thread: hook_server::EmitFn = app
+        .state::<hook_server::EmitFn>()
+        .inner()
+        .clone();
+
     thread::spawn(move || {
-        eprintln!("[pty] emitter thread start session={} (waiting for frontend ready)", session_id_for_thread);
+        tracing::info!(session = %session_id_for_thread, "emitter thread start (waiting for frontend ready)");
         while !ready_for_thread.load(Ordering::Acquire) {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        eprintln!("[pty] emitter thread frontend-ready, beginning byte pump session={}", session_id_for_thread);
+        tracing::info!(session = %session_id_for_thread, "emitter thread frontend-ready, beginning byte pump");
 
         let mut total_bytes: usize = 0;
         let mut chunks: usize = 0;
@@ -85,17 +168,22 @@ pub fn spawn_pty(
             chunks += 1;
             total_bytes += chunk.len();
             if chunks <= 3 || chunks.is_power_of_two() {
-                eprintln!(
-                    "[pty]   session={} chunk #{} ({} bytes, total {})",
-                    session_id_for_thread, chunks, chunk.len(), total_bytes
+                tracing::debug!(
+                    session = %session_id_for_thread,
+                    chunk = chunks,
+                    bytes = chunk.len(),
+                    total = total_bytes,
+                    "emitter chunk"
                 );
             }
             let _ = app_clone.emit(&pty_data_topic, &chunk);
         }
 
-        eprintln!(
-            "[pty] emitter thread EOF session={} total {} bytes in {} chunks",
-            session_id_for_thread, total_bytes, chunks
+        tracing::info!(
+            session = %session_id_for_thread,
+            total_bytes,
+            chunks,
+            "emitter thread EOF"
         );
 
         // 2. Reader closed (PTY EOF). Emit the existing pty:exit signal first.
@@ -117,33 +205,22 @@ pub fn spawn_pty(
             _ => HookEvent::ChildExitNonZero,
         };
 
-        // 4. Dispatch through the state machine, emit session:state:<id>,
-        //    then schedule the 3-second removal.
-        {
-            let mut sessions = match store_for_thread.sessions.lock() {
-                Ok(s) => s,
-                Err(_) => return,
-            };
-            if let Some(record) = sessions.get_mut(&session_id_for_thread) {
-                let new_state = state_store::transition(record.state, event);
-                record.state = new_state;
-                record.last_event_at_ms = state_store::now_ms();
-
-                let change = StateChange {
-                    session_id: session_id_for_thread.clone(),
-                    state: new_state,
-                    claude_session_id: record.claude_session_id.clone(),
-                };
-                let event_name = format!("session:state:{}", session_id_for_thread);
-                let _ = app_clone.emit(&event_name, &change);
-            }
-            // Lock drops here.
-        }
-
-        lifecycle::schedule_removal(
-            store_for_thread,
-            removed_emit_for_thread,
-            session_id_for_thread,
+        // 4. Dispatch through the state machine — emits session:state:<id>
+        //    and schedules the 3-second removal in one call.
+        //
+        // Note on dual-schedule: when pty_kill is the trigger that caused
+        // this PTY EOF, pty_kill ALSO dispatches SessionEnd and schedules
+        // its own removal, leading to two `session:removed` events for
+        // the same session_id. lifecycle::schedule_removal is idempotent
+        // on store removal but always emits; the frontend tolerates the
+        // duplicate via Map-based idempotent removal.
+        let _ = crate::dispatch::dispatch_event(
+            &store_for_thread,
+            &session_id_for_thread,
+            event,
+            None,
+            &emit_for_thread,
+            &removed_emit_for_thread,
         );
     });
 
@@ -175,49 +252,64 @@ pub fn pty_resize(
 
 #[tauri::command]
 pub fn pty_kill(
-    app: AppHandle,
     state: tauri::State<'_, Arc<Store>>,
     removed_emit: tauri::State<'_, RemovedEmit>,
+    emit: tauri::State<'_, hook_server::EmitFn>,
     session_id: String,
 ) -> Result<(), String> {
-    // Step 1: dispatch SessionEnd through the state machine and emit the
-    // resulting state change. The record stays in the store (in Closed state)
-    // so the frontend's fade animation has something to keep referring to.
-    let mut sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
-    let Some(record) = sessions.get_mut(&session_id) else {
-        return Err(format!("unknown session_id: {session_id}"));
-    };
-    let new_state = state_store::transition(record.state, HookEvent::SessionEnd);
-    record.state = new_state;
-    record.last_event_at_ms = state_store::now_ms();
-    let change = StateChange {
-        session_id: session_id.clone(),
-        state: new_state,
-        claude_session_id: record.claude_session_id.clone(),
-    };
-    let kill_result = record.pty.kill();
-    drop(sessions); // release lock before emit + schedule
-
-    let event_name = format!("session:state:{}", session_id);
-    if let Err(e) = app.emit(&event_name, &change) {
-        tracing::warn!(error = ?e, event = %event_name, "emit failed");
+    // 1. Terminate the entire process tree atomically. JobHandle.terminate()
+    //    fires TerminateJobObject(handle, 1) — no manual TerminateProcess walk.
+    //    The previous `record.pty.kill()` only killed the immediate child
+    //    (Plan 3 bug); descendants like cmd.exe / claude-tool.exe stayed
+    //    orphaned. Job Objects bind the whole tree.
+    {
+        let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
+        let Some(record) = sessions.get(&session_id) else {
+            return Err(format!("unknown session_id: {session_id}"));
+        };
+        record
+            .job
+            .terminate()
+            .map_err(|e| format!("kill failed: {e}"))?;
     }
 
-    // Step 2: schedule removal in 3s. The record is *not* removed here — the
-    // timer will remove it after the frontend has played its fade.
-    lifecycle::schedule_removal(
-        state.inner().clone(),
-        removed_emit.inner().clone(),
-        session_id.clone(),
+    // 2. Dispatch SessionEnd through the state machine — emits state change,
+    //    schedules 3-second removal. dispatch_event handles all three.
+    //
+    // Note on dual-schedule + transient state flip: pty_kill schedules
+    // removal at SessionEnd here, AND the spawn_pty emitter thread (after
+    // the kill causes PTY EOF) also dispatches — but with ChildExitNonZero
+    // because TerminateJobObject sets the child exit code to 1. So the
+    // sequence the frontend sees is:
+    //   1. session:state{state: Closed}      (this dispatch)
+    //   2. session:state{state: Error}       (emitter thread, Closed→Error)
+    //   3. session:removed                   (lifecycle timer #1, 3s later)
+    //   4. session:removed                   (lifecycle timer #2)
+    // The Error flip during the 3s fade is cosmetic — the frontend's
+    // Map-based session tracking tolerates the duplicate session:removed
+    // (idempotent removal). A future cleanup could add a `user_killed`
+    // flag on SessionRecord so the emitter thread suppresses its dispatch
+    // when the kill was user-initiated; until then, this is documented
+    // pre-existing behavior, not a T14 regression.
+    let _ = crate::dispatch::dispatch_event(
+        state.inner(),
+        &session_id,
+        crate::state_store::HookEvent::SessionEnd,
+        None,
+        emit.inner(),
+        removed_emit.inner(),
     );
-
-    kill_result.map_err(|e| format!("kill failed: {e}"))?;
     Ok(())
 }
 
 fn settings_path() -> Result<PathBuf, String> {
     let home = std::env::var("USERPROFILE").map_err(|_| "USERPROFILE not set".to_string())?;
     Ok(Path::new(&home).join(".claude").join("settings.json"))
+}
+
+fn home_dir_path() -> Result<PathBuf, String> {
+    let home = std::env::var("USERPROFILE").map_err(|_| "USERPROFILE not set".to_string())?;
+    Ok(PathBuf::from(home))
 }
 
 fn helper_exe_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -252,21 +344,22 @@ fn helper_exe_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 pub fn install_hooks(app: tauri::AppHandle) -> Result<(), String> {
     let s = settings_path()?;
     let h = helper_exe_path(&app)?;
-    settings_patcher::install(&s, &h).map_err(|e| format!("install: {e}"))
+    let home = home_dir_path()?;
+    settings_patcher::install(&s, &h, &home).map_err(|e| format!("install: {e}"))
 }
 
 #[tauri::command]
 pub fn uninstall_hooks() -> Result<(), String> {
     let s = settings_path()?;
-    settings_patcher::uninstall(&s).map_err(|e| format!("uninstall: {e}"))
+    let home = home_dir_path()?;
+    settings_patcher::uninstall(&s, &home).map_err(|e| format!("uninstall: {e}"))
 }
 
 #[tauri::command]
-pub fn verify_hooks(app: tauri::AppHandle) -> Result<String, String> {
+pub fn hooks_health(app: tauri::AppHandle) -> Result<String, String> {
     let s = settings_path()?;
     let h = helper_exe_path(&app)?;
     let result = settings_patcher::verify(&s, &h).map_err(|e| format!("verify: {e}"))?;
-    // TODO(plan-3): surface `Drifted { details }` so the consent UI can show what drifted.
     Ok(match result {
         HookHealth::Healthy => "healthy".into(),
         HookHealth::Missing => "missing".into(),
@@ -274,44 +367,28 @@ pub fn verify_hooks(app: tauri::AppHandle) -> Result<String, String> {
     })
 }
 
-#[tauri::command]
-pub fn hooks_health(app: tauri::AppHandle) -> Result<String, String> {
-    verify_hooks(app)
-}
-
 /// Frontend-driven event: user pressed Esc to interrupt while Claude was
 /// processing. Routes through the same state-machine + emit path as the hook
 /// server so the dot is always a pure projection of the state_store.
 #[tauri::command]
 pub fn mark_interrupt(
-    app: AppHandle,
     state: tauri::State<'_, Arc<Store>>,
+    removed_emit: tauri::State<'_, RemovedEmit>,
+    emit: tauri::State<'_, hook_server::EmitFn>,
     session_id: String,
 ) -> Result<(), String> {
-    eprintln!("[mark_interrupt] session={}", session_id);
-
-    let mut sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
-    let Some(record) = sessions.get_mut(&session_id) else {
-        eprintln!("[mark_interrupt]   dropped: unknown session_id");
+    tracing::info!(session = %session_id, "mark_interrupt");
+    let result = crate::dispatch::dispatch_event(
+        state.inner(),
+        &session_id,
+        crate::state_store::HookEvent::UserInterrupt,
+        None,
+        emit.inner(),
+        removed_emit.inner(),
+    );
+    if result.is_none() {
+        tracing::warn!(session = %session_id, "mark_interrupt dropped: unknown session_id");
         return Err(format!("unknown session_id: {session_id}"));
-    };
-
-    let prev_state = record.state;
-    let new_state = state_store::transition(record.state, HookEvent::UserInterrupt);
-    record.state = new_state;
-    record.last_event_at_ms = state_store::now_ms();
-    eprintln!("[mark_interrupt]   {:?} + UserInterrupt -> {:?}", prev_state, new_state);
-
-    let change = StateChange {
-        session_id: session_id.clone(),
-        state: new_state,
-        claude_session_id: record.claude_session_id.clone(),
-    };
-    drop(sessions);
-
-    let event_name = format!("session:state:{}", session_id);
-    if let Err(e) = app.emit(&event_name, &change) {
-        tracing::warn!(error = ?e, event = %event_name, "emit failed");
     }
     Ok(())
 }
@@ -324,7 +401,7 @@ pub fn mark_session_ready(
     let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
     if let Some(record) = sessions.get(&session_id) {
         record.ready.store(true, Ordering::Release);
-        eprintln!("[mark_session_ready] {}", session_id);
+        tracing::info!(session = %session_id, "mark_session_ready");
     } else {
         return Err(format!("unknown session_id: {session_id}"));
     }
@@ -352,33 +429,40 @@ fn cwd_basename(cwd: &str) -> String {
 }
 
 #[tauri::command]
-pub fn list_sessions(state: tauri::State<'_, Arc<Store>>) -> Result<Vec<SessionInfo>, String> {
+pub fn get_scrollback(
+    state: tauri::State<'_, Arc<Store>>,
+    session_id: String,
+) -> Result<Vec<u8>, String> {
     let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
-    let mut infos: Vec<SessionInfo> = sessions
-        .iter()
-        .map(|(session_id, record)| SessionInfo {
-            session_id: session_id.clone(),
-            // We don't store the original cwd on SessionRecord today; fall back to
-            // the session_id prefix as a name. Plan 4 will add a `name` field to
-            // SessionRecord populated at spawn time. For Plan 3, the
-            // session:added event already carries the correct name; this fallback
-            // only matters if the WebView reloads — at which point the user can
-            // re-spawn with the correct cwd if needed.
-            name: short_session_id(session_id),
-            state: record.state,
-            claude_session_id: record.claude_session_id.clone(),
-            last_event_at_ms: record.last_event_at_ms,
-        })
-        .collect();
-    // Sort by last_event_at_ms desc so the most-recently-active session is first.
-    infos.sort_by(|a, b| b.last_event_at_ms.cmp(&a.last_event_at_ms));
-    Ok(infos)
+    let record = sessions
+        .get(&session_id)
+        .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
+    let scrollback = record
+        .scrollback
+        .lock()
+        .map_err(|e| format!("scrollback lock: {e}"))?;
+    Ok(scrollback.snapshot())
 }
 
-fn short_session_id(session_id: &str) -> String {
-    if session_id.len() > 8 {
-        format!("{}…", &session_id[..8])
-    } else {
-        session_id.to_string()
-    }
+#[tauri::command]
+pub fn list_sessions(state: tauri::State<'_, Arc<Store>>) -> Result<Vec<SessionInfo>, String> {
+    let mut sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
+    let mut infos: Vec<SessionInfo> = sessions
+        .iter_mut()
+        .map(|(session_id, record)| {
+            // Webview reload — frontend listeners are gone. Reset ready flag
+            // so the emitter thread spin-waits until the new frontend
+            // re-subscribes via mark_session_ready post-hydrate.
+            record.ready.store(false, std::sync::atomic::Ordering::Release);
+            SessionInfo {
+                session_id: session_id.clone(),
+                name: record.name.clone(),
+                state: record.state,
+                claude_session_id: record.claude_session_id.clone(),
+                last_event_at_ms: record.last_event_at_ms,
+            }
+        })
+        .collect();
+    infos.sort_by(|a, b| b.last_event_at_ms.cmp(&a.last_event_at_ms));
+    Ok(infos)
 }

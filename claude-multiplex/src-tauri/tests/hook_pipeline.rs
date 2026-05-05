@@ -3,6 +3,7 @@
 
 use claude_multiplex_lib::hook_server;
 use claude_multiplex_lib::pty;
+use claude_multiplex_lib::scrollback::{ScrollbackBuffer, DEFAULT_CAP};
 use claude_multiplex_lib::state_store::{SessionRecord, State, Store};
 
 use std::io::Write;
@@ -37,13 +38,15 @@ async fn full_pipeline_transitions_match() {
     let session_id = "test-session-1".to_string();
 
     // Spawn a trivial long-running PTY child so SessionRecord has a real pty.
-    let (pty_session, _rx) = pty::spawn(
+    let scrollback = Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP)));
+    let (pty_session, _rx, job) = pty::spawn(
         "cmd.exe",
         &["/c", "timeout", "30"],
         ".",
         &[],
         80,
         24,
+        scrollback.clone(),
     )
     .expect("spawn placeholder PTY");
 
@@ -57,6 +60,9 @@ async fn full_pipeline_transitions_match() {
                 claude_session_id: None,
                 pty: pty_session,
                 ready: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+                job,
+                scrollback,
+                name: "placeholder".to_string(),
             },
         );
     }

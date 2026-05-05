@@ -1,6 +1,6 @@
 use anyhow::{anyhow, Context, Result};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub const HOOK_EVENTS: &[&str] = &[
     "Stop",
@@ -30,19 +30,14 @@ fn expected_command(helper_path: &Path, event: &str) -> String {
     format!("\"{}\" {}", forward, event)
 }
 
-fn home_dir() -> Result<PathBuf> {
-    let h = std::env::var("USERPROFILE").context("USERPROFILE not set")?;
-    Ok(PathBuf::from(h))
-}
-
-fn ensure_within_home(target: &Path) -> Result<()> {
+fn ensure_within_home(target: &Path, home: &Path) -> Result<()> {
     let canonical = std::fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
-    let home = std::fs::canonicalize(home_dir()?)?;
-    if !canonical.starts_with(&home) {
+    let home_canon = std::fs::canonicalize(home)?;
+    if !canonical.starts_with(&home_canon) {
         return Err(anyhow!(
-            "settings target {} is outside %USERPROFILE% ({})",
+            "settings target {} is outside home ({})",
             canonical.display(),
-            home.display()
+            home_canon.display()
         ));
     }
     Ok(())
@@ -63,36 +58,48 @@ fn atomic_write(path: &Path, contents: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn install(settings_path: &Path, helper_path: &Path) -> Result<()> {
-    ensure_within_home(settings_path)?;
+pub fn install(settings_path: &Path, helper_path: &Path, home_dir: &Path) -> Result<()> {
+    ensure_within_home(settings_path, home_dir)?;
     let mut value = if settings_path.exists() {
         read_json(settings_path)?
     } else {
         json!({})
     };
 
-    let hooks_obj = value
-        .as_object_mut()
-        .ok_or_else(|| anyhow!("settings.json root is not an object"))?
-        .entry("hooks")
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-        .ok_or_else(|| anyhow!("settings.json /hooks is not an object"))?
-        as *mut serde_json::Map<String, Value>;
-    let hooks_obj = unsafe { &mut *hooks_obj };
+    // Ensure /hooks exists as an object.
+    if !value.is_object() {
+        return Err(anyhow!("settings.json root is not an object"));
+    }
+    if value.get("hooks").is_none() {
+        value
+            .as_object_mut()
+            .unwrap()
+            .insert("hooks".to_string(), json!({}));
+    }
+    if !value
+        .pointer("/hooks")
+        .map(|v| v.is_object())
+        .unwrap_or(false)
+    {
+        return Err(anyhow!("settings.json /hooks is not an object"));
+    }
 
     for event in HOOK_EVENTS {
         let cmd = expected_command(helper_path, event);
         let our_entry = json!({ "matcher": "", "hooks": [{ "type": "command", "command": cmd }] });
 
-        // Get-or-create the per-event array, then filter out any pre-existing
-        // entries of ours (idempotency / drift cleanup) and append fresh.
-        // This preserves entries other tools may have registered against the
-        // same event — a pure replace would silently clobber them.
-        let arr = hooks_obj
-            .entry(event.to_string())
-            .or_insert_with(|| json!([]))
-            .as_array_mut()
+        let event_pointer = format!("/hooks/{event}");
+        if value.pointer(&event_pointer).is_none() {
+            // Create empty array under /hooks/<event>.
+            value
+                .pointer_mut("/hooks")
+                .and_then(|h| h.as_object_mut())
+                .unwrap()
+                .insert((*event).to_string(), json!([]));
+        }
+        let arr = value
+            .pointer_mut(&event_pointer)
+            .and_then(|v| v.as_array_mut())
             .ok_or_else(|| anyhow!("settings.json /hooks/{event} is not an array"))?;
         arr.retain(|e| !is_ours(e));
         arr.push(our_entry);
@@ -102,8 +109,8 @@ pub fn install(settings_path: &Path, helper_path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn uninstall(settings_path: &Path) -> Result<()> {
-    ensure_within_home(settings_path)?;
+pub fn uninstall(settings_path: &Path, home_dir: &Path) -> Result<()> {
+    ensure_within_home(settings_path, home_dir)?;
     if !settings_path.exists() {
         return Ok(());
     }
@@ -183,8 +190,6 @@ fn matches_command(entry: &Value, expected: &str) -> bool {
 }
 
 #[cfg(test)]
-// NOTE: These tests mutate the process-wide USERPROFILE env var, so they must run serially.
-// Run with: cargo test --workspace settings_patcher:: -- --test-threads=1
 mod tests {
     use super::*;
     use std::path::PathBuf;
@@ -197,31 +202,30 @@ mod tests {
             .join(name)
     }
 
-    fn copy_fixture_to_tmp(name: &str) -> (TempDir, PathBuf) {
+    fn copy_fixture_to_tmp(name: &str) -> (TempDir, PathBuf, PathBuf) {
         let dir = TempDir::new().expect("tempdir");
-        // place fake USERPROFILE
-        std::env::set_var("USERPROFILE", dir.path());
-        let dest = dir.path().join("settings.json");
+        let home = dir.path().to_path_buf();
+        let dest = home.join("settings.json");
         std::fs::copy(fixture(name), &dest).expect("copy fixture");
-        (dir, dest)
+        (dir, dest, home)
     }
 
-    fn write_to_tmp(contents: &str) -> (TempDir, PathBuf) {
+    fn write_to_tmp(contents: &str) -> (TempDir, PathBuf, PathBuf) {
         let dir = TempDir::new().expect("tempdir");
-        std::env::set_var("USERPROFILE", dir.path());
-        let dest = dir.path().join("settings.json");
+        let home = dir.path().to_path_buf();
+        let dest = home.join("settings.json");
         std::fs::write(&dest, contents).expect("write");
-        (dir, dest)
+        (dir, dest, home)
     }
 
     fn helper_path() -> PathBuf { PathBuf::from("C:\\Tools\\claude-multiplex-hook") }
 
     #[test]
     fn empty_install_uninstall_round_trip() {
-        let (_dir, path) = copy_fixture_to_tmp("empty.json");
-        install(&path, &helper_path()).expect("install");
+        let (_dir, path, home) = copy_fixture_to_tmp("empty.json");
+        install(&path, &helper_path(), &home).expect("install");
         assert_eq!(verify(&path, &helper_path()).unwrap(), HookHealth::Healthy);
-        uninstall(&path).expect("uninstall");
+        uninstall(&path, &home).expect("uninstall");
         let v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         let hooks = v.get("hooks").and_then(|h| h.as_object());
         assert!(hooks.map(|m| m.is_empty()).unwrap_or(true), "hooks should be empty after uninstall");
@@ -229,12 +233,12 @@ mod tests {
 
     #[test]
     fn unrelated_hooks_left_alone() {
-        let (_dir, path) = copy_fixture_to_tmp("unrelated_hooks.json");
-        install(&path, &helper_path()).expect("install");
+        let (_dir, path, home) = copy_fixture_to_tmp("unrelated_hooks.json");
+        install(&path, &helper_path(), &home).expect("install");
         let after_install: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         let pre = after_install.pointer("/hooks/PreCompact").expect("PreCompact still present");
         assert_eq!(pre.as_array().unwrap().len(), 1);
-        uninstall(&path).expect("uninstall");
+        uninstall(&path, &home).expect("uninstall");
         let after_uninstall: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert!(after_uninstall.pointer("/hooks/PreCompact").is_some(), "PreCompact survived uninstall");
         assert!(after_uninstall.pointer("/hooks/Stop").is_none(), "Stop removed");
@@ -242,12 +246,12 @@ mod tests {
 
     #[test]
     fn ours_present_install_is_idempotent() {
-        let (_dir, path) = copy_fixture_to_tmp("ours_present.json");
+        let (_dir, path, home) = copy_fixture_to_tmp("ours_present.json");
         let pre = std::fs::read_to_string(&path).unwrap();
-        install(&path, &helper_path()).expect("install");
+        install(&path, &helper_path(), &home).expect("install");
         assert_eq!(verify(&path, &helper_path()).unwrap(), HookHealth::Healthy);
         // Second install should not duplicate
-        install(&path, &helper_path()).expect("install");
+        install(&path, &helper_path(), &home).expect("install");
         let v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         let stop_arr = v.pointer("/hooks/Stop").and_then(|s| s.as_array()).unwrap();
         assert_eq!(stop_arr.len(), 1, "Stop entry not duplicated");
@@ -256,19 +260,19 @@ mod tests {
 
     #[test]
     fn drifted_is_detected_and_repaired() {
-        let (_dir, path) = copy_fixture_to_tmp("ours_drifted.json");
+        let (_dir, path, home) = copy_fixture_to_tmp("ours_drifted.json");
         match verify(&path, &helper_path()).unwrap() {
             HookHealth::Drifted { details } => assert!(!details.is_empty()),
             other => panic!("expected Drifted, got {other:?}"),
         }
-        install(&path, &helper_path()).expect("install");
+        install(&path, &helper_path(), &home).expect("install");
         assert_eq!(verify(&path, &helper_path()).unwrap(), HookHealth::Healthy);
     }
 
     #[test]
     fn malformed_json_returns_err() {
-        let (_dir, path) = copy_fixture_to_tmp("malformed.json");
-        let result = install(&path, &helper_path());
+        let (_dir, path, home) = copy_fixture_to_tmp("malformed.json");
+        let result = install(&path, &helper_path(), &home);
         assert!(result.is_err(), "install should fail on malformed JSON");
         let result = verify(&path, &helper_path());
         assert!(result.is_err(), "verify should fail on malformed JSON");
@@ -276,11 +280,10 @@ mod tests {
 
     #[test]
     fn target_outside_home_is_refused() {
-        let (_dir, path) = write_to_tmp("{}");
-        // After write_to_tmp, USERPROFILE is the tempdir. Now move "home" elsewhere so path is outside.
+        let (_dir, path, _home) = write_to_tmp("{}");
         let other = TempDir::new().unwrap();
-        std::env::set_var("USERPROFILE", other.path());
-        let result = install(&path, &helper_path());
-        assert!(result.is_err(), "install should refuse path outside USERPROFILE");
+        let other_home = other.path().to_path_buf();
+        let result = install(&path, &helper_path(), &other_home);
+        assert!(result.is_err(), "install should refuse path outside home");
     }
 }

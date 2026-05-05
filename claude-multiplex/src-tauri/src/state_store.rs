@@ -1,7 +1,9 @@
+use crate::job_object::JobHandle;
 use crate::pty::PtySession;
+use crate::scrollback::ScrollbackBuffer;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// Wall-clock Unix milliseconds. Used everywhere we need a serializable timestamp
 /// (sidebar's "12s ago", session:added/state event payloads, list_sessions output).
@@ -33,7 +35,10 @@ pub struct SessionRecord {
     /// listeners. The spawn_pty emitter thread spin-waits on this flag before pumping
     /// bytes from the PTY channel — without this, early bytes (e.g., ConPTY's DSR
     /// query) are emitted before the frontend listener registers and silently dropped.
-    pub ready: std::sync::Arc<AtomicBool>,
+    pub ready: Arc<AtomicBool>,
+    pub job: Arc<JobHandle>,
+    pub scrollback: Arc<Mutex<ScrollbackBuffer>>,
+    pub name: String,
 }
 
 #[derive(Default)]

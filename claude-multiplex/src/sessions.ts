@@ -2,6 +2,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { mountTerminal, TerminalHandle } from "./terminal";
+import {
+  addSessionRow,
+  updateSessionRow,
+  removeSessionRow,
+  refreshActiveHighlight,
+} from "./sidebar";
 
 export interface SessionAddedPayload {
   session_id: string;
@@ -29,12 +35,6 @@ export interface SessionEntry {
 
 const sessions = new Map<string, SessionEntry>();
 let activeSessionId: string | null = null;
-
-// Callback invoked whenever the session list, an entry's state, or active
-// session changes. main.ts wires this to sidebar.renderSidebar() so the sidebar
-// stays in sync with sessions.ts as the source of truth.
-let onChange: () => void = () => {};
-export function setOnChange(cb: () => void) { onChange = cb; }
 
 export function getAllSessions(): SessionEntry[] {
   return [...sessions.values()].sort((a, b) => b.lastEventAtMs - a.lastEventAtMs);
@@ -65,6 +65,10 @@ export async function addSession(
   panesContainer.appendChild(paneEl);
 
   const termHandle = mountTerminal(paneEl);
+  // Expose the terminal handle on the pane element so e2e tests can read
+  // the buffer (xterm's WebGL renderer paints to a canvas, leaving the
+  // .xterm-rows DOM empty — there is no other way to inspect rendered text).
+  (paneEl as unknown as { __cmxTerm: typeof termHandle.term }).__cmxTerm = termHandle.term;
 
   // Clipboard wiring per session (xterm intercepts Ctrl+V/Ctrl+C in WebView2;
   // route through Tauri clipboard plugin). Also Esc on Processing/Attention
@@ -128,6 +132,34 @@ export async function addSession(
     }
   });
 
+  // Keep the backend PTY's reported size in sync with what xterm is rendering.
+  // FitAddon recomputes cols/rows on initial mount, window resize, and pane
+  // swap (setActiveSession calls fit.fit()); xterm.js fires `onResize` whenever
+  // those dimensions actually change. Without this, claude (and any other TUI)
+  // formats output for the spawn-time hardcoded 80×24 while xterm renders at a
+  // wider/taller pane size — cursor positioning lands in the wrong columns and
+  // long lines wrap incorrectly.
+  termHandle.term.onResize(({ cols, rows }) => {
+    invoke("pty_resize", { sessionId: payload.session_id, cols, rows }).catch(e =>
+      console.warn("pty_resize failed:", e)
+    );
+  });
+
+  // Hydrate from backend scrollback BEFORE subscribing to pty:data so:
+  //  - snapshot bytes are written into xterm first (correct visual order)
+  //  - then we listen so any new chunks appear after the snapshot
+  //  - then we mark_session_ready so the emitter thread starts pumping
+  // This mirrors the spawn-time race fix from Plan 3 (mark_session_ready
+  // gates the backend pump until listeners are wired).
+  try {
+    const snapshot: number[] = await invoke("get_scrollback", { sessionId: payload.session_id });
+    if (snapshot.length > 0) {
+      termHandle.term.write(new Uint8Array(snapshot));
+    }
+  } catch (e) {
+    console.warn("get_scrollback failed:", e);
+  }
+
   // Subscribe per-session listeners.
   const unlistenData = await listen<number[]>(
     `pty:data:${payload.session_id}`,
@@ -151,7 +183,7 @@ export async function addSession(
       entry.lastState = e.payload.state;
       entry.claudeSessionId = e.payload.claude_session_id;
       entry.lastEventAtMs = Date.now();
-      onChange();
+      updateSessionRow(entry);
     },
   );
 
@@ -167,6 +199,7 @@ export async function addSession(
     unlistens: { data: unlistenData, exit: unlistenExit, state: unlistenState },
   };
   sessions.set(payload.session_id, entry);
+  addSessionRow(entry);
 
   // Tell the backend the frontend listeners are ready. The emitter thread
   // is currently spin-waiting on this flag before it pumps PTY bytes; until
@@ -179,7 +212,6 @@ export async function addSession(
   }
 
   setActiveSession(payload.session_id);
-  onChange();
 }
 
 export function setActiveSession(sessionId: string | null): void {
@@ -200,7 +232,7 @@ export function setActiveSession(sessionId: string | null): void {
     }
   }
 
-  onChange();
+  refreshActiveHighlight();
 }
 
 export function removeSession(sessionId: string): void {
@@ -213,13 +245,12 @@ export function removeSession(sessionId: string): void {
   entry.termHandle.term.dispose();
   entry.paneEl.remove();
   sessions.delete(sessionId);
+  removeSessionRow(sessionId);
 
   if (activeSessionId === sessionId) {
     // Switch to most-recently-active surviving session, or null if none left.
     const survivors = getAllSessions();
     setActiveSession(survivors.length > 0 ? survivors[0].sessionId : null);
-  } else {
-    onChange();
   }
 }
 

@@ -1,10 +1,14 @@
 pub mod commands;
+pub mod dispatch;
 pub mod hook_server;
+pub mod job_object;
 pub mod lifecycle;
 pub mod paths;
 pub mod pty;
+pub mod scrollback;
 pub mod settings_patcher;
 pub mod state_store;
+pub mod tracing_init;
 
 use std::sync::Arc;
 use state_store::Store;
@@ -22,13 +26,28 @@ pub fn run() {
             commands::pty_kill,
             commands::install_hooks,
             commands::uninstall_hooks,
-            commands::verify_hooks,
             commands::hooks_health,
             commands::mark_interrupt,
             commands::list_sessions,
             commands::mark_session_ready,
+            commands::get_scrollback,
         ])
         .setup(|app| {
+            // Initialize tracing first so subsequent setup work logs through it.
+            let guard = match crate::tracing_init::init() {
+                Ok(g) => g,
+                Err(e) => {
+                    eprintln!("[setup] tracing_init failed: {e:?} — continuing without log file");
+                    // Construct a minimal stderr-only fallback subscriber so
+                    // tracing macros still produce output.
+                    tracing_subscriber::fmt::try_init().ok();
+                    return Ok(());
+                }
+            };
+            app.manage(crate::tracing_init::HeldGuard(guard));
+
+            tracing::info!("setup: tracing subscriber initialized");
+
             let app_handle = app.handle().clone();
             let store: tauri::State<Arc<Store>> = app.state();
             let store_arc = store.inner().clone();
@@ -40,6 +59,10 @@ pub fn run() {
                     tracing::warn!(error = ?e, event = %event_name, "emit failed");
                 }
             });
+            // Manage a clone so commands.rs can inject it via
+            // `tauri::State<'_, hook_server::EmitFn>`. The original `emit`
+            // still moves into the hook_server::start spawn task below.
+            app.manage(emit.clone());
 
             let removed_emit_handle = app_handle.clone();
             let removed_emit: lifecycle::RemovedEmit = Arc::new(move |session_id: &str| {
@@ -51,12 +74,12 @@ pub fn run() {
             let removed_emit_for_server = removed_emit.clone();
             app.manage(removed_emit);
 
-            eprintln!("[setup] spawning hook_server::start task");
+            tracing::info!("setup: spawning hook_server::start task");
             tauri::async_runtime::spawn(async move {
-                eprintln!("[setup] hook_server::start task entering");
+                tracing::info!("hook_server::start task entering");
                 match hook_server::start(store_arc, emit, removed_emit_for_server).await {
-                    Ok(handle) => eprintln!("[setup] hook_server started on port {}", handle.port),
-                    Err(e) => eprintln!("[setup] hook_server FAILED to start: {e:?}"),
+                    Ok(handle) => tracing::info!(port = handle.port, "hook_server started"),
+                    Err(e) => tracing::error!(error = ?e, "hook_server FAILED to start"),
                 }
             });
 

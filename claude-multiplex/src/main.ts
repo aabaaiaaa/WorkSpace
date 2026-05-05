@@ -3,12 +3,11 @@ import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import {
   addSession,
   removeSession,
-  setOnChange,
   getActiveSessionId,
   hydrateFromBackend,
   type SessionAddedPayload,
 } from "./sessions";
-import { renderSidebar } from "./sidebar";
+import { hydrateSidebar, tickTimes } from "./sidebar";
 
 let unlistenAdded: UnlistenFn | null = null;
 let unlistenRemoved: UnlistenFn | null = null;
@@ -40,9 +39,6 @@ window.addEventListener("DOMContentLoaded", async () => {
   const panes = document.getElementById("panes");
   if (!panes) throw new Error("missing #panes");
 
-  // sessions.ts is the source of truth; sidebar.ts repaints whenever it changes.
-  setOnChange(() => renderSidebar());
-
   refreshHooksHealth();
 
   // Click hooks label or window-focus → re-check.
@@ -65,6 +61,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   // Hydrate from backend (after WebView reloads, the Rust process still has the
   // Store; rebuild SessionEntry + xterm for each).
   await hydrateFromBackend(panes);
+  hydrateSidebar();
 
   // Bar event handlers.
   const cmdInput = document.getElementById("cmd") as HTMLInputElement;
@@ -111,7 +108,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   // session — also handled inside sessions.ts.
 
   // Re-render sidebar every 10s so "12s ago" labels stay current.
-  setInterval(renderSidebar, 10_000);
+  setInterval(tickTimes, 10_000);
 
   // Tear down listeners on unload (defensive — Tauri WebView reload normally
   // discards the JS context anyway).

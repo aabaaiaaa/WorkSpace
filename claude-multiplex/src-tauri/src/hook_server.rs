@@ -55,13 +55,10 @@ pub async fn start(
     let token = generate_token();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
-    eprintln!("[hook_server] bound 127.0.0.1:{port}");
+    tracing::info!(port, "hook_server bound 127.0.0.1");
 
     paths::write_runtime_json(&RuntimeJson { port, token: token.clone() })?;
-    eprintln!(
-        "[hook_server] wrote runtime.json (port={port}, token-len={})",
-        token.len()
-    );
+    tracing::info!(port, token_len = token.len(), "wrote runtime.json");
 
     let server_state = ServerState {
         store,
@@ -75,14 +72,14 @@ pub async fn start(
         .with_state(server_state);
 
     tokio::spawn(async move {
-        eprintln!("[hook_server] axum::serve task starting");
+        tracing::info!("axum::serve task starting");
         if let Err(e) = axum::serve(listener, app).await {
-            eprintln!("[hook_server] CRASHED: {e:?}");
+            tracing::error!(error = ?e, "hook_server CRASHED");
         }
-        eprintln!("[hook_server] axum::serve task ended");
+        tracing::info!("axum::serve task ended");
     });
 
-    eprintln!("[hook_server] start() returning Ok");
+    tracing::info!("start() returning Ok");
     Ok(ServerHandle { port, token })
 }
 
@@ -114,56 +111,35 @@ async fn handle_hook(
         return StatusCode::UNAUTHORIZED;
     }
 
-    // Log every incoming hook to stderr (visible in `npm run tauri dev` console).
-    // This is debug instrumentation for Plan 2; replace with proper tracing in Plan 3.
-    eprintln!(
-        "[hook] event={} session={} claude_session={:?}",
-        payload.event, payload.session_id, payload.claude_session_id
+    tracing::info!(
+        event = %payload.event,
+        session = %payload.session_id,
+        claude_session = ?payload.claude_session_id,
+        "hook received"
     );
 
     let Some(event) = parse_event(&payload.event) else {
-        eprintln!("[hook]   rejected: unknown event {}", payload.event);
+        tracing::warn!(event = %payload.event, "rejected: unknown event");
         return StatusCode::BAD_REQUEST;
     };
 
-    let mut sessions = state.store.sessions.lock().expect("store mutex");
-    let Some(record) = sessions.get_mut(&payload.session_id) else {
-        eprintln!("[hook]   dropped: unknown session_id");
-        return StatusCode::OK; // 200 so helper doesn't retry / surface to user
-    };
+    let result = crate::dispatch::dispatch_event(
+        &state.store,
+        &payload.session_id,
+        event,
+        payload.claude_session_id.clone(),
+        &state.emit,
+        &state.removed_emit,
+    );
 
-    let prev_state = record.state;
-    let new_state = crate::state_store::transition(record.state, event);
-    eprintln!("[hook]   {:?} + {:?} -> {:?}", prev_state, event, new_state);
-    record.state = new_state;
-    record.last_event_at_ms = crate::state_store::now_ms();
-    if record.claude_session_id.is_none() {
-        if let Some(cs) = payload.claude_session_id.clone() {
-            record.claude_session_id = Some(cs);
+    match result {
+        Some(_change) => StatusCode::OK,
+        None => {
+            tracing::warn!(session = %payload.session_id, "hook dropped: unknown session_id");
+            // 200 so helper doesn't retry / surface to user
+            StatusCode::OK
         }
     }
-
-    let change = StateChange {
-        session_id: payload.session_id.clone(),
-        state: new_state,
-        claude_session_id: record.claude_session_id.clone(),
-    };
-    drop(sessions);
-    (state.emit)(change);
-
-    // Any transition that lands on Closed or Error triggers the 3-second
-    // removal timer. Idempotent — pty_kill or the spawn_pty emitter thread
-    // may have already scheduled the same removal; the second one is a no-op
-    // because the record is already gone after the first timer fires.
-    if matches!(new_state, crate::state_store::State::Closed | crate::state_store::State::Error) {
-        crate::lifecycle::schedule_removal(
-            state.store.clone(),
-            state.removed_emit.clone(),
-            payload.session_id.clone(),
-        );
-    }
-
-    StatusCode::OK
 }
 
 fn valid_token(headers: &HeaderMap, expected: &str) -> bool {
