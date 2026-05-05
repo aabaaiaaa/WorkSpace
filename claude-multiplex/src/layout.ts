@@ -279,12 +279,43 @@ export function onSessionStateChanged(_sessionId: string): void {
   rerender();
 }
 
-export function handleSidebarClick(_sessionId: string): void {
-  // Implemented in Task 20
+export function handleSidebarClick(sessionId: string): void {
+  const entry = findSession(sessionId);
+  if (!entry || !panesContainer) return;
+  const pane = panesContainer.querySelector<HTMLElement>(
+    `.pane[data-session-id="${sessionId}"]`,
+  );
+  if (pane) {
+    // Pane already in the layout — just focus it.
+    if (pane.classList.contains("resumable")) {
+      // Resumable pane — clicking it (or the row) should resume.
+      mountAndResumeSession(sessionId, panesContainer).catch(err =>
+        console.warn("mountAndResumeSession failed:", err),
+      );
+    } else {
+      focusPane(sessionId);
+    }
+    return;
+  }
+  // Pane not in layout. In Auto mode, this shouldn't happen (rerender will
+  // make it visible). In Fixed mode, try to assign to an empty slot.
+  if (state.mode !== "auto") {
+    const emptyIdx = state.assignments.findIndex(s => s === null);
+    if (emptyIdx >= 0) {
+      assignSessionToSlot(sessionId, emptyIdx);
+    }
+    // If all slots full, no-op for v1. User has to free a slot first.
+  }
 }
 
-export function highlightPaneForRow(_sessionId: string, _on: boolean): void {
-  // Implemented in Task 20
+export function highlightPaneForRow(sessionId: string, on: boolean): void {
+  if (!panesContainer) return;
+  const pane = panesContainer.querySelector<HTMLElement>(
+    `.pane[data-session-id="${sessionId}"]`,
+  );
+  if (!pane) return;
+  if (on) pane.classList.add("row-hover-target");
+  else pane.classList.remove("row-hover-target");
 }
 
 export function focusPane(sessionId: string): void {

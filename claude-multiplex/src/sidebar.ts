@@ -1,5 +1,6 @@
-import { getAllSessions, getActiveSessionId, setActiveSession, type SessionEntry } from "./sessions";
+import { getAllSessions, getActiveSessionId, type SessionEntry } from "./sessions";
 import { invoke } from "@tauri-apps/api/core";
+import * as layout from "./layout";
 
 const STATE_TITLES: Record<string, string> = {
   spawning: "starting",
@@ -28,8 +29,14 @@ function buildRow(session: SessionEntry): HTMLElement {
         new CustomEvent("cmx:resume-row-clicked", { detail: { sessionId: session.sessionId } })
       );
     } else {
-      setActiveSession(session.sessionId);
+      layout.handleSidebarClick(session.sessionId);
     }
+  });
+  row.addEventListener("mouseenter", () => {
+    layout.highlightPaneForRow(session.sessionId, true);
+  });
+  row.addEventListener("mouseleave", () => {
+    layout.highlightPaneForRow(session.sessionId, false);
   });
 
   const line1 = document.createElement("div");
