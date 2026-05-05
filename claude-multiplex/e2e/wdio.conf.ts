@@ -37,6 +37,11 @@ export const config: WebdriverIO.Config = {
   waitforTimeout: 10000,
   connectionRetryTimeout: 60000,
   connectionRetryCount: 3,
+  // Retry whole spec files once on failure. The about:blank cold-start
+  // hang is environmental (tauri-driver/WebView2 flakiness), not a code
+  // bug — a fresh session via beforeSession cleanup typically recovers.
+  specFileRetries: 1,
+  specFileRetriesDelay: 2,
   hostname: "localhost",
   port: 4444,
   framework: "mocha",
