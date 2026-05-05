@@ -53,7 +53,7 @@ mod tests {
         let scrollback = Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP)));
         let (pty_session, _rx, job) = pty::spawn(
             "cmd.exe",
-            &["/c", "timeout", "30"],
+            &["/c", "ping", "-n", "30", "-w", "1000", "127.0.0.1"],
             ".",
             &[],
             80,
@@ -61,15 +61,23 @@ mod tests {
             scrollback.clone(),
         )
         .expect("placeholder PTY");
+        let pid = pty_session.pid().unwrap_or(0);
         SessionRecord {
             state: State::Idle,
             last_event_at_ms: state_store::now_ms(),
             claude_session_id: None,
-            pty: pty_session,
-            ready: Arc::new(AtomicBool::new(true)),
-            job,
-            scrollback,
             name: "placeholder".to_string(),
+            cwd: ".".to_string(),
+            cmd: "cmd.exe".to_string(),
+            args: vec!["/c".to_string(), "ping".to_string(), "-n".to_string(), "30".to_string(), "-w".to_string(), "1000".to_string(), "127.0.0.1".to_string()],
+            env: vec![],
+            live: Some(crate::state_store::LiveSession {
+                pty: pty_session,
+                ready: Arc::new(AtomicBool::new(true)),
+                job,
+                scrollback,
+                pid,
+            }),
         }
     }
 
@@ -114,7 +122,9 @@ mod tests {
         // Cleanup
         let removed = store.sessions.lock().unwrap().remove("s1");
         if let Some(rec) = removed {
-            let _ = rec.pty.kill();
+            if let Some(live) = rec.live {
+                let _ = live.pty.kill();
+            }
         }
     }
 

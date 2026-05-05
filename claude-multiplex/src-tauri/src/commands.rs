@@ -3,7 +3,7 @@ use crate::lifecycle::RemovedEmit;
 use crate::pty;
 use crate::scrollback::{ScrollbackBuffer, DEFAULT_CAP};
 use crate::settings_patcher::{self, HookHealth};
-use crate::state_store::{self, HookEvent, SessionRecord, State, Store};
+use crate::state_store::{self, HookEvent, LiveSession, SessionRecord, State, Store};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -65,11 +65,18 @@ pub fn spawn_pty(
             state: State::Spawning,
             last_event_at_ms: spawn_ts,
             claude_session_id: None,
-            pty: session,
-            ready: ready_flag.clone(),
-            job,
-            scrollback: scrollback.clone(),
             name: session_name.clone(),
+            cwd: cwd.clone(),
+            cmd: cmd.clone(),
+            args: args.clone(),
+            env: env.clone(),
+            live: Some(LiveSession {
+                pty: session,
+                ready: ready_flag.clone(),
+                job,
+                scrollback: scrollback.clone(),
+                pid: child_pid,
+            }),
         });
 
     // session:added — frontend creates a SessionEntry for this session.
@@ -198,7 +205,8 @@ pub fn spawn_pty(
             };
             sessions
                 .get(&session_id_for_thread)
-                .and_then(|record| record.pty.wait_exit_code())
+                .and_then(|r| r.live.as_ref())
+                .and_then(|l| l.pty.wait_exit_code())
         };
         let event = match exit_code {
             Some(0) => HookEvent::SessionEnd,
@@ -233,7 +241,9 @@ pub fn pty_write(state: tauri::State<'_, Arc<Store>>, session_id: String, data: 
     let record = sessions
         .get(&session_id)
         .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
-    record.pty.write(&data).map_err(|e| format!("write failed: {e}"))
+    let live = record.live.as_ref()
+        .ok_or_else(|| format!("session {session_id} is resumable; cannot write"))?;
+    live.pty.write(&data).map_err(|e| format!("write failed: {e}"))
 }
 
 #[tauri::command]
@@ -247,7 +257,9 @@ pub fn pty_resize(
     let record = sessions
         .get(&session_id)
         .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
-    record.pty.resize(cols, rows).map_err(|e| format!("resize failed: {e}"))
+    let live = record.live.as_ref()
+        .ok_or_else(|| format!("session {session_id} is resumable; cannot resize"))?;
+    live.pty.resize(cols, rows).map_err(|e| format!("resize failed: {e}"))
 }
 
 #[tauri::command]
@@ -267,8 +279,10 @@ pub fn pty_kill(
         let Some(record) = sessions.get(&session_id) else {
             return Err(format!("unknown session_id: {session_id}"));
         };
-        record
-            .job
+        let Some(live) = record.live.as_ref() else {
+            return Err(format!("session {session_id} is resumable; nothing to kill"));
+        };
+        live.job
             .terminate()
             .map_err(|e| format!("kill failed: {e}"))?;
     }
@@ -399,12 +413,12 @@ pub fn mark_session_ready(
     session_id: String,
 ) -> Result<(), String> {
     let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
-    if let Some(record) = sessions.get(&session_id) {
-        record.ready.store(true, Ordering::Release);
-        tracing::info!(session = %session_id, "mark_session_ready");
-    } else {
-        return Err(format!("unknown session_id: {session_id}"));
-    }
+    let record = sessions.get(&session_id)
+        .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
+    let live = record.live.as_ref()
+        .ok_or_else(|| format!("session {session_id} has no live PTY; cannot mark ready"))?;
+    live.ready.store(true, Ordering::Release);
+    tracing::info!(session = %session_id, "mark_session_ready");
     Ok(())
 }
 
@@ -437,10 +451,11 @@ pub fn get_scrollback(
     let record = sessions
         .get(&session_id)
         .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
-    let scrollback = record
-        .scrollback
-        .lock()
-        .map_err(|e| format!("scrollback lock: {e}"))?;
+    let Some(live) = record.live.as_ref() else {
+        // Resumable rows have no scrollback (we don't persist it to disk).
+        return Ok(Vec::new());
+    };
+    let scrollback = live.scrollback.lock().map_err(|e| format!("scrollback lock: {e}"))?;
     Ok(scrollback.snapshot())
 }
 
@@ -450,10 +465,11 @@ pub fn list_sessions(state: tauri::State<'_, Arc<Store>>) -> Result<Vec<SessionI
     let mut infos: Vec<SessionInfo> = sessions
         .iter_mut()
         .map(|(session_id, record)| {
-            // Webview reload — frontend listeners are gone. Reset ready flag
-            // so the emitter thread spin-waits until the new frontend
-            // re-subscribes via mark_session_ready post-hydrate.
-            record.ready.store(false, std::sync::atomic::Ordering::Release);
+            // Webview reload — frontend listeners are gone. Reset the ready
+            // flag on live records (Resumable rows have no live to reset).
+            if let Some(live) = record.live.as_ref() {
+                live.ready.store(false, std::sync::atomic::Ordering::Release);
+            }
             SessionInfo {
                 session_id: session_id.clone(),
                 name: record.name.clone(),
