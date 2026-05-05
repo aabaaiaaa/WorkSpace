@@ -1,0 +1,44 @@
+import { $ } from "@wdio/globals";
+import { expect } from "chai";
+import { setTimeout as wait } from "node:timers/promises";
+
+describe("Hooks label visibility", () => {
+  it("hidden when healthy; shown after Uninstall; hidden after Install", async () => {
+    await wait(1500);
+    await $("#settings").waitForExist({ timeout: 30000 });
+
+    // Open Settings + Install (ensure healthy starting state)
+    await $("#settings").click();
+    let modal = await $(".modal.settings-modal");
+    await modal.waitForExist({ timeout: 5000 });
+    await modal.$("[data-action='install-hooks']").click();
+    await wait(500);
+    await modal.$("button.cancel").click();
+    await wait(500);
+
+    let label = await $("#hooks-label");
+    let cls = (await label.getAttribute("class")) ?? "";
+    expect(cls).to.include("hidden");
+
+    // Uninstall via Settings
+    await $("#settings").click();
+    modal = await $(".modal.settings-modal");
+    await modal.waitForExist({ timeout: 5000 });
+    await modal.$("[data-action='uninstall-hooks']").click();
+    await wait(500);
+    await modal.$("button.cancel").click();
+    await wait(500);
+
+    label = await $("#hooks-label");
+    cls = (await label.getAttribute("class")) ?? "";
+    expect(cls).to.not.include("hidden");
+
+    // Re-install to clean up
+    await $("#settings").click();
+    modal = await $(".modal.settings-modal");
+    await modal.waitForExist({ timeout: 5000 });
+    await modal.$("[data-action='install-hooks']").click();
+    await wait(500);
+    await modal.$("button.cancel").click();
+  });
+});
