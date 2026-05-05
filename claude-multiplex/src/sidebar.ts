@@ -1,4 +1,5 @@
 import { getAllSessions, getActiveSessionId, setActiveSession, type SessionEntry } from "./sessions";
+import { invoke } from "@tauri-apps/api/core";
 
 const STATE_TITLES: Record<string, string> = {
   spawning: "starting",
@@ -8,6 +9,7 @@ const STATE_TITLES: Record<string, string> = {
   attention: "needs input",
   closed: "closed",
   error: "exited with error",
+  resumable: "click to resume",
 };
 
 const rowEls = new Map<string, HTMLElement>();
@@ -16,10 +18,19 @@ function buildRow(session: SessionEntry): HTMLElement {
   const row = document.createElement("div");
   row.className = "session-row";
   row.dataset.sessionId = session.sessionId;
-  // Unique-per-creation token so tests can verify row identity is preserved
-  // across state changes (in-place update vs full repaint).
   row.dataset.uniq = crypto.randomUUID();
-  row.addEventListener("click", () => setActiveSession(session.sessionId));
+  row.addEventListener("click", () => {
+    if (session.lastState === "resumable") {
+      // Resumable rows resume on body click. The actual mount + invoke is
+      // handled by sessions.ts (which has the panes container + listener
+      // setup). We dispatch a custom event so sidebar.ts stays UI-only.
+      window.dispatchEvent(
+        new CustomEvent("cmx:resume-row-clicked", { detail: { sessionId: session.sessionId } })
+      );
+    } else {
+      setActiveSession(session.sessionId);
+    }
+  });
 
   const line1 = document.createElement("div");
   line1.className = "row-line-1";
@@ -37,6 +48,18 @@ function buildRow(session: SessionEntry): HTMLElement {
   time.className = "row-time";
   time.textContent = formatTimeSince(Date.now() - session.lastEventAtMs);
   line1.appendChild(time);
+
+  const close = document.createElement("span");
+  close.className = "row-close";
+  close.textContent = "×";
+  close.title = "Close session";
+  close.addEventListener("click", e => {
+    e.stopPropagation();
+    invoke("close_session", { sessionId: session.sessionId }).catch(err =>
+      console.warn("close_session failed:", err)
+    );
+  });
+  line1.appendChild(close);
 
   row.appendChild(line1);
 
@@ -60,6 +83,9 @@ function applyState(row: HTMLElement, session: SessionEntry, active: string | nu
 
   if (session.sessionId === active) row.classList.add("active");
   else row.classList.remove("active");
+
+  if (session.lastState === "resumable") row.classList.add("resumable");
+  else row.classList.remove("resumable");
 
   if (session.lastState === "closed" || session.lastState === "error") {
     requestAnimationFrame(() => row.classList.add("fading"));

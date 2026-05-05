@@ -4,6 +4,7 @@ pub mod hook_server;
 pub mod job_object;
 pub mod lifecycle;
 pub mod paths;
+pub mod persistence;
 pub mod pty;
 pub mod scrollback;
 pub mod settings_patcher;
@@ -23,7 +24,7 @@ pub fn run() {
             commands::spawn_pty,
             commands::pty_write,
             commands::pty_resize,
-            commands::pty_kill,
+            commands::close_session,
             commands::install_hooks,
             commands::uninstall_hooks,
             commands::hooks_health,
@@ -31,6 +32,7 @@ pub fn run() {
             commands::list_sessions,
             commands::mark_session_ready,
             commands::get_scrollback,
+            commands::resume_session,
         ])
         .setup(|app| {
             // Initialize tracing first so subsequent setup work logs through it.
@@ -73,6 +75,42 @@ pub fn run() {
             });
             let removed_emit_for_server = removed_emit.clone();
             app.manage(removed_emit);
+
+            // Hydrate persisted sessions from disk. Each becomes a Resumable
+            // row in the sidebar; the user clicks the row body to resume.
+            match crate::persistence::load_all() {
+                Ok(records) => {
+                    let mut sessions = store.inner().sessions.lock().expect("store mutex");
+                    let count = records.len();
+                    for p in records {
+                        let info = commands::SessionInfo {
+                            session_id: p.session_id.clone(),
+                            name: p.name.clone(),
+                            state: state_store::State::Resumable,
+                            claude_session_id: p.claude_session_id.clone(),
+                            last_event_at_ms: p.last_event_at_ms,
+                        };
+                        let record = state_store::SessionRecord {
+                            state: state_store::State::Resumable,
+                            last_event_at_ms: p.last_event_at_ms,
+                            claude_session_id: p.claude_session_id,
+                            name: p.name,
+                            cwd: p.cwd,
+                            cmd: p.cmd,
+                            args: p.args,
+                            env: p.env,
+                            live: None,
+                        };
+                        sessions.insert(p.session_id.clone(), record);
+                        if let Err(e) = app_handle.emit("session:added", &info) {
+                            tracing::warn!(error = ?e, "session:added (hydrate) emit failed");
+                        }
+                    }
+                    drop(sessions);  // release lock before async spawn below
+                    tracing::info!(count, "hydrated persisted sessions");
+                }
+                Err(e) => tracing::warn!(error = ?e, "persistence::load_all failed"),
+            }
 
             tracing::info!("setup: spawning hook_server::start task");
             tauri::async_runtime::spawn(async move {

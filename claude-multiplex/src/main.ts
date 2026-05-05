@@ -5,6 +5,8 @@ import {
   removeSession,
   getActiveSessionId,
   hydrateFromBackend,
+  mountAndResumeSession,
+  setActiveSession,
   type SessionAddedPayload,
 } from "./sessions";
 import { hydrateSidebar, tickTimes } from "./sidebar";
@@ -63,6 +65,20 @@ window.addEventListener("DOMContentLoaded", async () => {
   await hydrateFromBackend(panes);
   hydrateSidebar();
 
+  // Resumable rows dispatch this event when body-clicked. mountAndResumeSession
+  // creates the xterm/pane/listeners and invokes the backend resume_session.
+  window.addEventListener("cmx:resume-row-clicked", (e: Event) => {
+    const detail = (e as CustomEvent<{ sessionId: string }>).detail;
+    mountAndResumeSession(detail.sessionId, panes).catch(err =>
+      console.warn("mountAndResumeSession failed:", err)
+    );
+  });
+
+  // After hydrate, no row is auto-active (Plan 5 spec — user must explicitly
+  // click a Resumable row to mount + resume). Live sessions from the previous
+  // app instance won't exist; only Resumable rows from disk.
+  setActiveSession(null);
+
   // Bar event handlers.
   const cmdInput = document.getElementById("cmd") as HTMLInputElement;
   const argsInput = document.getElementById("args") as HTMLInputElement;
@@ -92,9 +108,9 @@ window.addEventListener("DOMContentLoaded", async () => {
     const active = getActiveSessionId();
     if (!active) return;
     try {
-      await invoke("pty_kill", { sessionId: active });
+      await invoke("close_session", { sessionId: active });
     } catch (e) {
-      console.warn("pty_kill failed:", e);
+      console.warn("close_session failed:", e);
     }
   });
 

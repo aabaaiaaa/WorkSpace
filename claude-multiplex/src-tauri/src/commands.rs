@@ -3,7 +3,7 @@ use crate::lifecycle::RemovedEmit;
 use crate::pty;
 use crate::scrollback::{ScrollbackBuffer, DEFAULT_CAP};
 use crate::settings_patcher::{self, HookHealth};
-use crate::state_store::{self, HookEvent, SessionRecord, State, Store};
+use crate::state_store::{self, HookEvent, LiveSession, SessionRecord, State, Store};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -65,12 +65,36 @@ pub fn spawn_pty(
             state: State::Spawning,
             last_event_at_ms: spawn_ts,
             claude_session_id: None,
-            pty: session,
-            ready: ready_flag.clone(),
-            job,
-            scrollback: scrollback.clone(),
             name: session_name.clone(),
+            cwd: cwd.clone(),
+            cmd: cmd.clone(),
+            args: args.clone(),
+            env: env.clone(),
+            live: Some(LiveSession {
+                pty: session,
+                ready: ready_flag.clone(),
+                job,
+                scrollback: scrollback.clone(),
+                pid: child_pid,
+            }),
         });
+
+    // Persist immediately so a crash before the first hook still leaves a
+    // record on disk that hydrates as Resumable on next launch.
+    let persisted = crate::persistence::PersistedSession {
+        session_id: session_id.clone(),
+        claude_session_id: None,
+        name: session_name.clone(),
+        cwd: cwd.clone(),
+        cmd: cmd.clone(),
+        args: args.clone(),
+        env: env.clone(),
+        last_event_at_ms: spawn_ts,
+        state: "spawning".to_string(),
+    };
+    if let Err(e) = crate::persistence::write(&persisted) {
+        tracing::warn!(error = ?e, session = %session_id, "persistence::write at spawn failed");
+    }
 
     // session:added — frontend creates a SessionEntry for this session.
     let info = SessionInfo {
@@ -116,6 +140,22 @@ pub fn spawn_pty(
             unsafe { CloseHandle(h) };
             if result != WAIT_OBJECT_0 {
                 tracing::warn!(pid = child_pid, result, "child watcher: WaitForSingleObject unexpected result");
+                return;
+            }
+            // Pid-match guard: only dispatch if the live session is still
+            // ours (not user-killed via close_session, not replaced by a
+            // resume that produced a different pid). This eliminates the
+            // cosmetic Closed→Error flip during user-initiated kills (the
+            // close_session path sets live = None before we get here).
+            let should_dispatch = {
+                let sessions = watcher_store.sessions.lock().expect("store mutex");
+                sessions.get(&watcher_session_id)
+                    .and_then(|r| r.live.as_ref())
+                    .map(|l| l.pid == child_pid)
+                    .unwrap_or(false)
+            };
+            if !should_dispatch {
+                tracing::info!(pid = child_pid, session = %watcher_session_id, "child watcher: skipping dispatch (live mismatch)");
                 return;
             }
             tracing::info!(
@@ -198,7 +238,8 @@ pub fn spawn_pty(
             };
             sessions
                 .get(&session_id_for_thread)
-                .and_then(|record| record.pty.wait_exit_code())
+                .and_then(|r| r.live.as_ref())
+                .and_then(|l| l.pty.wait_exit_code())
         };
         let event = match exit_code {
             Some(0) => HookEvent::SessionEnd,
@@ -233,7 +274,9 @@ pub fn pty_write(state: tauri::State<'_, Arc<Store>>, session_id: String, data: 
     let record = sessions
         .get(&session_id)
         .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
-    record.pty.write(&data).map_err(|e| format!("write failed: {e}"))
+    let live = record.live.as_ref()
+        .ok_or_else(|| format!("session {session_id} is resumable; cannot write"))?;
+    live.pty.write(&data).map_err(|e| format!("write failed: {e}"))
 }
 
 #[tauri::command]
@@ -247,54 +290,269 @@ pub fn pty_resize(
     let record = sessions
         .get(&session_id)
         .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
-    record.pty.resize(cols, rows).map_err(|e| format!("resize failed: {e}"))
+    let live = record.live.as_ref()
+        .ok_or_else(|| format!("session {session_id} is resumable; cannot resize"))?;
+    live.pty.resize(cols, rows).map_err(|e| format!("resize failed: {e}"))
 }
 
+/// Closes a session — the production replacement for pty_kill. Frontend
+/// per-row ✕ button calls this. Branches on whether the session is live:
+/// live → terminate the job tree + dispatch SessionEnd (existing flow);
+/// resumable → delete the persistence file + remove from store + emit
+/// session:removed (no PTY to kill, no fade — the row was never running
+/// in this app instance).
 #[tauri::command]
-pub fn pty_kill(
+pub fn close_session(
     state: tauri::State<'_, Arc<Store>>,
     removed_emit: tauri::State<'_, RemovedEmit>,
     emit: tauri::State<'_, hook_server::EmitFn>,
     session_id: String,
 ) -> Result<(), String> {
-    // 1. Terminate the entire process tree atomically. JobHandle.terminate()
-    //    fires TerminateJobObject(handle, 1) — no manual TerminateProcess walk.
-    //    The previous `record.pty.kill()` only killed the immediate child
-    //    (Plan 3 bug); descendants like cmd.exe / claude-tool.exe stayed
-    //    orphaned. Job Objects bind the whole tree.
-    {
+    let was_live = {
         let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
-        let Some(record) = sessions.get(&session_id) else {
-            return Err(format!("unknown session_id: {session_id}"));
-        };
-        record
-            .job
-            .terminate()
-            .map_err(|e| format!("kill failed: {e}"))?;
+        match sessions.get(&session_id) {
+            Some(r) => Some(r.live.is_some()),
+            None => None,
+        }
+    };
+    match was_live {
+        Some(true) => {
+            // Snapshot the JobHandle and clear `live` BEFORE terminating, so
+            // the watcher's pid-match guard sees live=None and skips the
+            // dispatch. If we cleared after terminate, the watcher could
+            // race in and emit Error before SessionEnd.
+            let job_to_terminate = {
+                let mut sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
+                let record = sessions.get_mut(&session_id)
+                    .ok_or_else(|| format!("session_id vanished: {session_id}"))?;
+                let live = record.live.take()
+                    .ok_or_else(|| format!("expected live session: {session_id}"))?;
+                Some(live.job)
+            };
+            if let Some(job) = job_to_terminate {
+                job.terminate().map_err(|e| format!("terminate: {e}"))?;
+            }
+            let _ = crate::dispatch::dispatch_event(
+                state.inner(),
+                &session_id,
+                HookEvent::SessionEnd,
+                None,
+                emit.inner(),
+                removed_emit.inner(),
+            );
+            Ok(())
+        }
+        Some(false) => {
+            // Resumable: delete file + remove from store + emit session:removed.
+            // No fade — the row was never running in this app instance.
+            if let Err(e) = crate::persistence::delete(&session_id) {
+                tracing::warn!(error = ?e, session = %session_id, "persistence::delete on resumable close failed");
+            }
+            {
+                let mut sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
+                sessions.remove(&session_id);
+            }
+            (removed_emit.inner())(&session_id);
+            Ok(())
+        }
+        None => Err(format!("unknown session_id: {session_id}")),
+    }
+}
+
+/// Spawns `<persisted cmd> <persisted args...> --resume <claude_session_id>`
+/// against an existing Resumable record (live = None). On success the record
+/// is updated with a fresh LiveSession and dispatched ResumeClicked, which
+/// transitions Resumable → Spawning. The watcher + emitter threads are
+/// spawned identically to spawn_pty's. If claude_session_id is None the
+/// retry-style fresh spawn is used (no --resume flag).
+#[tauri::command]
+pub fn resume_session(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<Store>>,
+    removed_emit: tauri::State<'_, RemovedEmit>,
+    emit: tauri::State<'_, hook_server::EmitFn>,
+    session_id: String,
+) -> Result<(), String> {
+    use crate::scrollback::{ScrollbackBuffer, DEFAULT_CAP};
+    use std::sync::atomic::Ordering;
+
+    // Snapshot persisted-context fields. Sanity-check the record exists and
+    // is currently Resumable (live = None).
+    let (cmd, args, cwd, env, claude_session_id) = {
+        let sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
+        let record = sessions
+            .get(&session_id)
+            .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
+        if record.live.is_some() {
+            return Err(format!("session {session_id} is already live; cannot resume"));
+        }
+        (
+            record.cmd.clone(),
+            record.args.clone(),
+            record.cwd.clone(),
+            record.env.clone(),
+            record.claude_session_id.clone(),
+        )
+    };
+
+    // Build resume args: original args + --resume <id> if available.
+    let mut resume_args = args.clone();
+    if let Some(id) = claude_session_id.as_ref() {
+        resume_args.push("--resume".to_string());
+        resume_args.push(id.clone());
+    }
+    let mut env_with_id: Vec<(String, String)> = env.clone();
+    env_with_id.push(("CLAUDE_MULTIPLEX_SESSION_ID".to_string(), session_id.clone()));
+
+    // Spawn the PTY (and Job Object). Default to 80x24 — frontend's
+    // term.onResize → pty_resize will sync the actual dimensions
+    // immediately after mount (Plan 4 fix).
+    let scrollback = Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP)));
+    let resume_args_ref: Vec<&str> = resume_args.iter().map(|s| s.as_str()).collect();
+    let (session, rx, job) = pty::spawn(
+        &cmd,
+        &resume_args_ref,
+        &cwd,
+        &env_with_id,
+        80,
+        24,
+        scrollback.clone(),
+    )
+    .map_err(|e| format!("spawn failed: {e}"))?;
+
+    let child_pid = session
+        .pid()
+        .ok_or_else(|| "could not capture child PID for resume watcher".to_string())?;
+    let job_for_watcher = Arc::clone(&job);
+    let ready_flag = Arc::new(AtomicBool::new(false));
+
+    // Update the existing record with the fresh LiveSession.
+    {
+        let mut sessions = state.sessions.lock().map_err(|e| format!("lock: {e}"))?;
+        let record = sessions
+            .get_mut(&session_id)
+            .ok_or_else(|| format!("session_id vanished mid-resume: {session_id}"))?;
+        record.live = Some(LiveSession {
+            pty: session,
+            ready: ready_flag.clone(),
+            job,
+            scrollback: scrollback.clone(),
+            pid: child_pid,
+        });
     }
 
-    // 2. Dispatch SessionEnd through the state machine — emits state change,
-    //    schedules 3-second removal. dispatch_event handles all three.
-    //
-    // Note on dual-schedule + transient state flip: pty_kill schedules
-    // removal at SessionEnd here, AND the spawn_pty emitter thread (after
-    // the kill causes PTY EOF) also dispatches — but with ChildExitNonZero
-    // because TerminateJobObject sets the child exit code to 1. So the
-    // sequence the frontend sees is:
-    //   1. session:state{state: Closed}      (this dispatch)
-    //   2. session:state{state: Error}       (emitter thread, Closed→Error)
-    //   3. session:removed                   (lifecycle timer #1, 3s later)
-    //   4. session:removed                   (lifecycle timer #2)
-    // The Error flip during the 3s fade is cosmetic — the frontend's
-    // Map-based session tracking tolerates the duplicate session:removed
-    // (idempotent removal). A future cleanup could add a `user_killed`
-    // flag on SessionRecord so the emitter thread suppresses its dispatch
-    // when the kill was user-initiated; until then, this is documented
-    // pre-existing behavior, not a T14 regression.
+    // Watcher thread (same body as spawn_pty's).
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE,
+        };
+        let watcher_session_id = session_id.clone();
+        let watcher_store: Arc<Store> = state.inner().clone();
+        let watcher_removed_emit: RemovedEmit = removed_emit.inner().clone();
+        let watcher_emit: hook_server::EmitFn = emit.inner().clone();
+        thread::spawn(move || {
+            let h = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, child_pid) };
+            if h.is_null() {
+                tracing::warn!(pid = child_pid, "resume watcher: OpenProcess failed");
+                return;
+            }
+            let result = unsafe { WaitForSingleObject(h, INFINITE) };
+            unsafe { CloseHandle(h) };
+            if result != WAIT_OBJECT_0 {
+                tracing::warn!(pid = child_pid, result, "resume watcher: WaitForSingleObject unexpected result");
+                return;
+            }
+            // Pid-match guard: only dispatch if the live session is still
+            // ours (not user-killed via close_session, not replaced by a
+            // resume that produced a different pid). This eliminates the
+            // cosmetic Closed→Error flip during user-initiated kills (the
+            // close_session path sets live = None before we get here).
+            let should_dispatch = {
+                let sessions = watcher_store.sessions.lock().expect("store mutex");
+                sessions.get(&watcher_session_id)
+                    .and_then(|r| r.live.as_ref())
+                    .map(|l| l.pid == child_pid)
+                    .unwrap_or(false)
+            };
+            if !should_dispatch {
+                tracing::info!(pid = child_pid, session = %watcher_session_id, "resume watcher: skipping dispatch (live mismatch)");
+                return;
+            }
+            tracing::info!(
+                pid = child_pid,
+                session = %watcher_session_id,
+                "resume watcher: child exited; reaping job + dispatching ChildExitNonZero"
+            );
+            if let Err(e) = job_for_watcher.terminate() {
+                tracing::warn!(pid = child_pid, error = ?e, "resume watcher: job.terminate failed");
+            }
+            let _ = crate::dispatch::dispatch_event(
+                &watcher_store,
+                &watcher_session_id,
+                HookEvent::ChildExitNonZero,
+                None,
+                &watcher_emit,
+                &watcher_removed_emit,
+            );
+        });
+    }
+
+    // Emitter thread (same body as spawn_pty's).
+    let app_clone = app.clone();
+    let session_id_for_thread = session_id.clone();
+    let store_for_thread: Arc<Store> = state.inner().clone();
+    let removed_emit_for_thread: RemovedEmit = removed_emit.inner().clone();
+    let emit_for_thread: hook_server::EmitFn = emit.inner().clone();
+    let pty_data_topic = format!("pty:data:{}", session_id_for_thread);
+    let pty_exit_topic = format!("pty:exit:{}", session_id_for_thread);
+    let ready_for_thread = ready_flag.clone();
+    thread::spawn(move || {
+        tracing::info!(session = %session_id_for_thread, "resume emitter thread start");
+        while !ready_for_thread.load(Ordering::Acquire) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        tracing::info!(session = %session_id_for_thread, "resume emitter thread frontend-ready, beginning byte pump");
+
+        let mut total_bytes: usize = 0;
+        let mut chunks: usize = 0;
+        while let Ok(chunk) = rx.recv() {
+            chunks += 1;
+            total_bytes += chunk.len();
+            let _ = app_clone.emit(&pty_data_topic, &chunk);
+        }
+        tracing::info!(session = %session_id_for_thread, total_bytes, chunks, "resume emitter thread EOF");
+        let _ = app_clone.emit(&pty_exit_topic, ());
+
+        let exit_code = {
+            let sessions = match store_for_thread.sessions.lock() {
+                Ok(s) => s,
+                Err(_) => return,
+            };
+            sessions
+                .get(&session_id_for_thread)
+                .and_then(|r| r.live.as_ref())
+                .and_then(|l| l.pty.wait_exit_code())
+        };
+        let event = match exit_code {
+            Some(0) => HookEvent::SessionEnd,
+            _ => HookEvent::ChildExitNonZero,
+        };
+        let _ = crate::dispatch::dispatch_event(
+            &store_for_thread,
+            &session_id_for_thread,
+            event,
+            None,
+            &emit_for_thread,
+            &removed_emit_for_thread,
+        );
+    });
+
+    // Drive the state machine: Resumable → Spawning.
     let _ = crate::dispatch::dispatch_event(
         state.inner(),
         &session_id,
-        crate::state_store::HookEvent::SessionEnd,
+        HookEvent::ResumeClicked,
         None,
         emit.inner(),
         removed_emit.inner(),
@@ -399,12 +657,12 @@ pub fn mark_session_ready(
     session_id: String,
 ) -> Result<(), String> {
     let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
-    if let Some(record) = sessions.get(&session_id) {
-        record.ready.store(true, Ordering::Release);
-        tracing::info!(session = %session_id, "mark_session_ready");
-    } else {
-        return Err(format!("unknown session_id: {session_id}"));
-    }
+    let record = sessions.get(&session_id)
+        .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
+    let live = record.live.as_ref()
+        .ok_or_else(|| format!("session {session_id} has no live PTY; cannot mark ready"))?;
+    live.ready.store(true, Ordering::Release);
+    tracing::info!(session = %session_id, "mark_session_ready");
     Ok(())
 }
 
@@ -437,10 +695,11 @@ pub fn get_scrollback(
     let record = sessions
         .get(&session_id)
         .ok_or_else(|| format!("unknown session_id: {session_id}"))?;
-    let scrollback = record
-        .scrollback
-        .lock()
-        .map_err(|e| format!("scrollback lock: {e}"))?;
+    let Some(live) = record.live.as_ref() else {
+        // Resumable rows have no scrollback (we don't persist it to disk).
+        return Ok(Vec::new());
+    };
+    let scrollback = live.scrollback.lock().map_err(|e| format!("scrollback lock: {e}"))?;
     Ok(scrollback.snapshot())
 }
 
@@ -450,10 +709,11 @@ pub fn list_sessions(state: tauri::State<'_, Arc<Store>>) -> Result<Vec<SessionI
     let mut infos: Vec<SessionInfo> = sessions
         .iter_mut()
         .map(|(session_id, record)| {
-            // Webview reload — frontend listeners are gone. Reset ready flag
-            // so the emitter thread spin-waits until the new frontend
-            // re-subscribes via mark_session_ready post-hydrate.
-            record.ready.store(false, std::sync::atomic::Ordering::Release);
+            // Webview reload — frontend listeners are gone. Reset the ready
+            // flag on live records (Resumable rows have no live to reset).
+            if let Some(live) = record.live.as_ref() {
+                live.ready.store(false, std::sync::atomic::Ordering::Release);
+            }
             SessionInfo {
                 session_id: session_id.clone(),
                 name: record.name.clone(),

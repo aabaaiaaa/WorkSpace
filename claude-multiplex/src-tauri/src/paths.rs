@@ -1,6 +1,6 @@
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Returns %LOCALAPPDATA%\ClaudeMultiplex (creating it if needed).
 ///
@@ -28,9 +28,29 @@ pub fn runtime_json_path() -> Result<PathBuf> {
     Ok(local_app_dir()?.join("runtime.json"))
 }
 
+/// Atomic file write via temp-file + rename. Avoids partial-write corruption
+/// if the process crashes mid-write. Used by both settings_patcher and
+/// persistence (Plan 5) to update files that are read by other processes
+/// (claude.exe reads ~/.claude/settings.json; we read sessions/*.json on
+/// startup).
+pub fn atomic_write(path: &Path, contents: &[u8]) -> Result<()> {
+    let parent = path.parent().ok_or_else(|| anyhow::anyhow!("no parent dir"))?;
+    let tmp = parent.join(format!(".{}.tmp", path.file_name().unwrap().to_string_lossy()));
+    std::fs::write(&tmp, contents)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
 /// Returns %LOCALAPPDATA%\ClaudeMultiplex\logs (creating it if needed).
 pub fn log_dir() -> Result<PathBuf> {
     let path = local_app_dir()?.join("logs");
+    std::fs::create_dir_all(&path)?;
+    Ok(path)
+}
+
+/// Returns %LOCALAPPDATA%\ClaudeMultiplex\sessions (creating it if needed).
+pub fn persistence_dir() -> Result<PathBuf> {
+    let path = local_app_dir()?.join("sessions");
     std::fs::create_dir_all(&path)?;
     Ok(path)
 }
@@ -73,5 +93,12 @@ mod tests {
         let path = log_dir().expect("resolves");
         assert!(path.is_dir(), "expected directory: {}", path.display());
         assert!(path.ends_with("logs"));
+    }
+
+    #[test]
+    fn persistence_dir_creates_sessions_subdirectory() {
+        let path = persistence_dir().expect("resolves");
+        assert!(path.is_dir(), "expected directory: {}", path.display());
+        assert!(path.ends_with("sessions"));
     }
 }

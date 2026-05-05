@@ -28,6 +28,12 @@ pub fn schedule_removal(store: Arc<Store>, emit: RemovedEmit, session_id: String
             .lock()
             .map(|mut sessions| sessions.remove(&session_id).is_some())
             .unwrap_or(false);
+        // Defensive: dispatch_event already deleted the file when state went
+        // Closed/Error, but a crash window between dispatch and timer fire
+        // would leave the file around. Idempotent — no-op if already gone.
+        if let Err(e) = crate::persistence::delete(&session_id) {
+            tracing::warn!(error = ?e, session = %session_id, "persistence::delete in schedule_removal failed");
+        }
         emit(&session_id);
     });
 }
@@ -56,17 +62,25 @@ mod tests {
 
         let store = Arc::new(Store::new());
         let session_id = "test-removal".to_string();
+        let pid = pty_session.pid().unwrap_or(0);
         store.sessions.lock().unwrap().insert(
             session_id.clone(),
             SessionRecord {
                 state: State::Closed,
                 last_event_at_ms: crate::state_store::now_ms(),
                 claude_session_id: None,
-                pty: pty_session,
-                ready: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
-                job,
-                scrollback,
                 name: "placeholder".to_string(),
+                cwd: ".".to_string(),
+                cmd: "cmd.exe".to_string(),
+                args: vec!["/c".to_string(), "timeout".to_string(), "30".to_string()],
+                env: vec![],
+                live: Some(crate::state_store::LiveSession {
+                    pty: pty_session,
+                    ready: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+                    job,
+                    scrollback,
+                    pid,
+                }),
             },
         );
 
@@ -83,7 +97,9 @@ mod tests {
 
         // Cleanup: kill the PTY in case it's still in the store (it shouldn't be).
         if let Some(record) = store.sessions.lock().unwrap().remove(&session_id) {
-            let _ = record.pty.kill();
+            if let Some(live) = record.live {
+                let _ = live.pty.kill();
+            }
         }
 
         assert_eq!(*recorded.lock().unwrap(), vec![session_id.clone()]);

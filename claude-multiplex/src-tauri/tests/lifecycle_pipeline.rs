@@ -5,7 +5,7 @@
 use claude_multiplex_lib::hook_server;
 use claude_multiplex_lib::pty;
 use claude_multiplex_lib::scrollback::{ScrollbackBuffer, DEFAULT_CAP};
-use claude_multiplex_lib::state_store::{self, SessionRecord, State, Store};
+use claude_multiplex_lib::state_store::{self, LiveSession, SessionRecord, State, Store};
 use claude_multiplex_lib::lifecycle;
 
 use std::io::Write;
@@ -43,17 +43,25 @@ async fn session_end_triggers_removal_after_3s() {
         scrollback.clone(),
     )
     .expect("spawn placeholder PTY");
+    let pid = pty_session.pid().unwrap_or(0);
     store.sessions.lock().unwrap().insert(
         session_id.clone(),
         SessionRecord {
             state: State::Spawning,
             last_event_at_ms: state_store::now_ms(),
             claude_session_id: None,
-            pty: pty_session,
-            ready: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
-            job,
-            scrollback,
             name: "placeholder".to_string(),
+            cwd: ".".to_string(),
+            cmd: "cmd.exe".to_string(),
+            args: vec!["/c".to_string(), "timeout".to_string(), "30".to_string()],
+            env: vec![],
+            live: Some(LiveSession {
+                pty: pty_session,
+                ready: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+                job,
+                scrollback,
+                pid,
+            }),
         },
     );
 

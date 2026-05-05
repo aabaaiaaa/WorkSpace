@@ -4,7 +4,7 @@
 use claude_multiplex_lib::hook_server;
 use claude_multiplex_lib::pty;
 use claude_multiplex_lib::scrollback::{ScrollbackBuffer, DEFAULT_CAP};
-use claude_multiplex_lib::state_store::{SessionRecord, State, Store};
+use claude_multiplex_lib::state_store::{LiveSession, SessionRecord, State, Store};
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -50,6 +50,7 @@ async fn full_pipeline_transitions_match() {
     )
     .expect("spawn placeholder PTY");
 
+    let pid = pty_session.pid().unwrap_or(0);
     {
         let mut sessions = store.sessions.lock().unwrap();
         sessions.insert(
@@ -58,11 +59,18 @@ async fn full_pipeline_transitions_match() {
                 state: State::Spawning,
                 last_event_at_ms: claude_multiplex_lib::state_store::now_ms(),
                 claude_session_id: None,
-                pty: pty_session,
-                ready: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
-                job,
-                scrollback,
                 name: "placeholder".to_string(),
+                cwd: ".".to_string(),
+                cmd: "cmd.exe".to_string(),
+                args: vec!["/c".to_string(), "timeout".to_string(), "30".to_string()],
+                env: vec![],
+                live: Some(LiveSession {
+                    pty: pty_session,
+                    ready: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+                    job,
+                    scrollback,
+                    pid,
+                }),
             },
         );
     }
@@ -134,6 +142,8 @@ async fn full_pipeline_transitions_match() {
     // Cleanup: kill the placeholder PTY.
     let mut sessions = store.sessions.lock().unwrap();
     if let Some(record) = sessions.remove(&session_id) {
-        let _ = record.pty.kill();
+        if let Some(live) = record.live {
+            let _ = live.pty.kill();
+        }
     }
 }
