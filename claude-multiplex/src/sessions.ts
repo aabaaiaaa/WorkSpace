@@ -362,17 +362,20 @@ export async function mountAndResumeSession(
 }
 
 export function setActiveSession(sessionId: string | null): void {
-  // Hide previous active pane.
+  // Hide previous active pane. Resumable entries have paneEl=null until the
+  // user clicks to resume — guard against that.
   if (activeSessionId) {
     const prev = sessions.get(activeSessionId);
-    if (prev) prev.paneEl.style.display = "none";
+    if (prev && prev.paneEl) prev.paneEl.style.display = "none";
   }
 
-  // Show new active pane.
+  // Show new active pane. Resumable rows skip the pane swap (no pane to
+  // show); the row stays visible in the sidebar with its dimmed Resumable
+  // visual until the user body-clicks to mount + resume.
   activeSessionId = sessionId;
   if (sessionId) {
     const next = sessions.get(sessionId);
-    if (next) {
+    if (next && next.paneEl && next.termHandle) {
       next.paneEl.style.display = "block";
       next.termHandle.fit.fit();
       next.termHandle.term.focus();
@@ -410,14 +413,17 @@ export function removeSession(sessionId: string): void {
 
 export async function hydrateFromBackend(panesContainer: HTMLElement): Promise<void> {
   // On app load (or WebView reload), pull the current session list from the
-  // backend (Tauri Rust process keeps the Store alive across reloads) and
-  // rebuild SessionEntry / xterm / listeners for each.
+  // backend (Tauri Rust process keeps the Store alive across reloads, and
+  // also seeds the store with Resumable records from disk on cold start)
+  // and register each one. Live records get the full mount; Resumable
+  // records take the lightweight path and stay inactive until the user
+  // body-clicks to resume.
   const infos: SessionAddedPayload[] = await invoke("list_sessions");
   for (const info of infos) {
     await addSession(info, panesContainer);
   }
-  // Most-recent first (already sorted by backend); make it active.
-  if (infos.length > 0) {
-    setActiveSession(infos[0].session_id);
-  }
+  // Plan 5: do NOT auto-activate any row on hydrate. main.ts calls
+  // setActiveSession(null) after this returns. The user must explicitly
+  // click a Resumable row to mount + resume it. Auto-activation would
+  // also crash on Resumable rows (paneEl=null until mounted).
 }
