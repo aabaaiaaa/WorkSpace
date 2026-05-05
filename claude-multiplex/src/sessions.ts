@@ -8,6 +8,7 @@ import {
   removeSessionRow,
   refreshActiveHighlight,
 } from "./sidebar";
+import * as layout from "./layout";
 
 export interface SessionAddedPayload {
   session_id: string;
@@ -70,6 +71,7 @@ export async function addSession(
     };
     sessions.set(payload.session_id, entry);
     addSessionRow(entry);
+    layout.onSessionAdded(payload.session_id);
     return;
   }
 
@@ -207,6 +209,7 @@ async function mountLiveSession(
       entry.claudeSessionId = e.payload.claude_session_id;
       entry.lastEventAtMs = Date.now();
       updateSessionRow(entry);
+      layout.onSessionStateChanged(payload.session_id);
     },
   );
 
@@ -223,6 +226,7 @@ async function mountLiveSession(
   };
   sessions.set(payload.session_id, entry);
   addSessionRow(entry);
+  layout.onSessionAdded(payload.session_id);
 
   // Tell the backend the frontend listeners are ready. The emitter thread
   // is currently spin-waiting on this flag before it pumps PTY bytes; until
@@ -343,6 +347,7 @@ export async function mountAndResumeSession(
       updated.claudeSessionId = e.payload.claude_session_id;
       updated.lastEventAtMs = Date.now();
       updateSessionRow(updated);
+      layout.onSessionStateChanged(sessionId);
     },
   );
 
@@ -410,6 +415,7 @@ export function removeSession(sessionId: string): void {
   }
   sessions.delete(sessionId);
   removeSessionRow(sessionId);
+  layout.onSessionRemoved(sessionId);
 
   if (activeSessionId === sessionId) {
     // Switch to most-recently-active surviving session, or null if none left.

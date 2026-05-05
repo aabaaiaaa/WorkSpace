@@ -249,16 +249,32 @@ async function handleEmptySlotClick(slotIdx: number): Promise<void> {
 }
 
 // Stubs for downstream tasks.
-export function onSessionAdded(_sessionId: string): void {
-  // Implemented in Task 18
+export function onSessionAdded(sessionId: string): void {
+  if (state.mode !== "auto") {
+    // Fixed mode: auto-fill the first empty slot if any.
+    const idx = state.assignments.findIndex(s => s === null);
+    if (idx >= 0) {
+      state.assignments[idx] = sessionId;
+    }
+  }
+  rerender();
+  persistLayout();
 }
 
-export function onSessionRemoved(_sessionId: string): void {
-  // Implemented in Task 18
+export function onSessionRemoved(sessionId: string): void {
+  if (state.mode !== "auto") {
+    const idx = state.assignments.indexOf(sessionId);
+    if (idx >= 0) state.assignments[idx] = null;
+  }
+  if (focusedSessionId === sessionId) focusedSessionId = null;
+  rerender();
+  persistLayout();
 }
 
 export function onSessionStateChanged(_sessionId: string): void {
-  // Implemented in Task 18
+  // Auto mode: re-render if a Resumable session became live or vice versa.
+  // (Cheap; full re-render only swaps DOM order.)
+  rerender();
 }
 
 export function handleSidebarClick(_sessionId: string): void {
