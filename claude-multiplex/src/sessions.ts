@@ -52,11 +52,34 @@ export async function addSession(
   payload: SessionAddedPayload,
   panesContainer: HTMLElement,
 ): Promise<void> {
-  if (sessions.has(payload.session_id)) {
-    // Already added (defensive against duplicate session:added events). No-op.
+  if (sessions.has(payload.session_id)) return;
+
+  if (payload.state === "resumable") {
+    // Lightweight: register entry without xterm or listeners. Resources are
+    // mounted on demand when the user body-clicks the row (mountAndResumeSession).
+    const entry: SessionEntry = {
+      sessionId: payload.session_id,
+      name: payload.name,
+      paneEl: null as unknown as HTMLDivElement,
+      termHandle: null as unknown as TerminalHandle,
+      lastState: payload.state,
+      claudeSessionId: payload.claude_session_id,
+      addedAtMs: Date.now(),
+      lastEventAtMs: payload.last_event_at_ms,
+      unlistens: { data: () => {}, exit: () => {}, state: () => {} },
+    };
+    sessions.set(payload.session_id, entry);
+    addSessionRow(entry);
     return;
   }
 
+  await mountLiveSession(payload, panesContainer);
+}
+
+async function mountLiveSession(
+  payload: SessionAddedPayload,
+  panesContainer: HTMLElement,
+): Promise<void> {
   // Mount a fresh xterm into a hidden pane div.
   const paneEl = document.createElement("div");
   paneEl.className = "pane";
@@ -212,6 +235,130 @@ export async function addSession(
   }
 
   setActiveSession(payload.session_id);
+}
+
+export async function mountAndResumeSession(
+  sessionId: string,
+  panesContainer: HTMLElement,
+): Promise<void> {
+  const entry = sessions.get(sessionId);
+  if (!entry || entry.paneEl) {
+    // No record OR already mounted — nothing to do.
+    return;
+  }
+
+  // Mount xterm + pane and subscribe listeners (mirrors mountLiveSession's
+  // setup, just without re-creating the SessionEntry — we update the
+  // existing one in place).
+  const paneEl = document.createElement("div");
+  paneEl.className = "pane";
+  paneEl.dataset.sessionId = sessionId;
+  paneEl.style.display = "none";
+  panesContainer.appendChild(paneEl);
+
+  const termHandle = mountTerminal(paneEl);
+
+  // Clipboard wiring (Ctrl+V/Ctrl+C) — same as mountLiveSession.
+  termHandle.term.attachCustomKeyEventHandler((event: KeyboardEvent): boolean => {
+    if (event.type !== "keydown") return true;
+    if (event.key === "Escape" && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      const e = sessions.get(sessionId);
+      if (e && (e.lastState === "processing" || e.lastState === "attention")) {
+        invoke("mark_interrupt", { sessionId }).catch(err =>
+          console.warn("mark_interrupt failed:", err),
+        );
+      }
+      return true;
+    }
+    if (!event.ctrlKey || event.shiftKey || event.altKey) return true;
+    if (event.key === "v" || event.key === "V") {
+      (async () => {
+        try {
+          const text = await readText();
+          if (text) {
+            const bytes = Array.from(new TextEncoder().encode(text));
+            await invoke("pty_write", { sessionId, data: bytes });
+          }
+        } catch (e) {
+          console.warn("clipboard paste failed:", e);
+        }
+      })();
+      return false;
+    }
+    if (event.key === "c" || event.key === "C") {
+      const term = termHandle.term;
+      if (term.hasSelection()) {
+        (async () => {
+          try {
+            await writeText(term.getSelection());
+            term.clearSelection();
+          } catch (e) {
+            console.warn("clipboard copy failed:", e);
+          }
+        })();
+        return false;
+      }
+      return true;
+    }
+    return true;
+  });
+
+  termHandle.term.onData(async data => {
+    const bytes = Array.from(new TextEncoder().encode(data));
+    try {
+      await invoke("pty_write", { sessionId, data: bytes });
+    } catch (e) {
+      console.warn("pty_write failed:", e);
+    }
+  });
+
+  termHandle.term.onResize(({ cols, rows }) => {
+    invoke("pty_resize", { sessionId, cols, rows }).catch(e =>
+      console.warn("pty_resize failed:", e),
+    );
+  });
+
+  // Subscribe per-session listeners.
+  const unlistenData = await listen<number[]>(`pty:data:${sessionId}`, e => {
+    termHandle.term.write(new Uint8Array(e.payload));
+  });
+  const unlistenExit = await listen(`pty:exit:${sessionId}`, () => {
+    termHandle.term.writeln("\r\n[process exited]");
+    termHandle.term.options.cursorBlink = false;
+    termHandle.term.write("\x1b[?25l");
+  });
+  const unlistenState = await listen<{ state: string; claude_session_id: string | null }>(
+    `session:state:${sessionId}`,
+    e => {
+      const updated = sessions.get(sessionId);
+      if (!updated) return;
+      updated.lastState = e.payload.state;
+      updated.claudeSessionId = e.payload.claude_session_id;
+      updated.lastEventAtMs = Date.now();
+      updateSessionRow(updated);
+    },
+  );
+
+  // Mutate the existing entry in place.
+  entry.paneEl = paneEl;
+  entry.termHandle = termHandle;
+  entry.unlistens = { data: unlistenData, exit: unlistenExit, state: unlistenState };
+
+  // Trigger backend resume — backend spawns PTY, dispatches ResumeClicked.
+  try {
+    await invoke("resume_session", { sessionId });
+  } catch (e) {
+    console.warn("resume_session failed:", e);
+  }
+
+  // Mark session ready so backend's emitter thread starts pumping.
+  try {
+    await invoke("mark_session_ready", { sessionId });
+  } catch (e) {
+    console.warn("mark_session_ready failed:", e);
+  }
+
+  setActiveSession(sessionId);
 }
 
 export function setActiveSession(sessionId: string | null): void {
