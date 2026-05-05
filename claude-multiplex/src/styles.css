@@ -16,36 +16,54 @@ html, body {
   padding: 6px 10px;
   font-size: 12px;
 }
-#bar label {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-}
-#bar input {
-  background: #1a1a1a;
-  color: #d4d4d4;
-  border: 1px solid #444;
-  border-radius: 3px;
-  padding: 3px 6px;
-  font-size: 12px;
-}
-#bar input#cmd { width: 80px; flex: 0 0 auto; }
-#bar input#args { width: 220px; flex: 0 0 auto; }
-#bar input#cwd { flex: 1 1 280px; min-width: 200px; }
-#bar label:has(input#cwd) { flex: 1 1 auto; min-width: 0; }
+#bar .spacer { flex: 1 1 auto; }
 #bar button { flex: 0 0 auto; }
-.hooks-label { flex: 0 0 auto; }
-#bar button {
-  background: #0a5; color: #fff; border: 0; border-radius: 3px; padding: 4px 10px; cursor: pointer;
+#bar button.primary {
+  background: #0a5;
+  color: #fff;
+  border: 0;
+  border-radius: 3px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-weight: 600;
 }
-#bar button#kill { background: #a33; }
+#bar button.primary:hover { background: #0c6; }
+#bar button.gear {
+  background: transparent;
+  color: #aaa;
+  border: 0;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 16px;
+  border-radius: 3px;
+}
+#bar button.gear:hover {
+  background: #333;
+  color: #fff;
+}
+#bar select#layout-mode {
+  background: #1a1a1a;
+  border: 1px solid #444;
+  color: #ddd;
+  padding: 4px 10px;
+  border-radius: 3px;
+  font-size: 12px;
+  cursor: pointer;
+}
 
 .hooks-label {
   font-size: 12px;
   color: #aaa;
-  margin-left: 6px;
+  margin: 0 6px;
   cursor: pointer;
 }
+.hooks-label.hidden { display: none; }
+.hooks-label[data-status="missing"] { color: #f55; }
+.hooks-label[data-status="drifted"] { color: #fa3; }
 
 #layout {
   display: flex;

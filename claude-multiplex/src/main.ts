@@ -3,13 +3,16 @@ import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import {
   addSession,
   removeSession,
-  getActiveSessionId,
   hydrateFromBackend,
   mountAndResumeSession,
   setActiveSession,
   type SessionAddedPayload,
 } from "./sessions";
 import { hydrateSidebar, tickTimes } from "./sidebar";
+import { openNewSessionModal } from "./modals/new_session";
+import { openSettingsModal } from "./modals/settings";
+import * as layout from "./layout";
+import type { LayoutMode } from "./layout";
 
 let unlistenAdded: UnlistenFn | null = null;
 let unlistenRemoved: UnlistenFn | null = null;
@@ -19,9 +22,20 @@ async function refreshHooksHealth(): Promise<void> {
   if (!label) return;
   try {
     const result: string = await invoke("hooks_health");
-    label.textContent = `[hooks: ${result}]`;
+    if (result === "healthy") {
+      label.classList.add("hidden");
+      label.textContent = "";
+      delete label.dataset.status;
+    } else {
+      label.classList.remove("hidden");
+      label.textContent = `[hooks: ${result}]`;
+      label.dataset.status = result;
+    }
   } catch {
-    label.textContent = `[hooks: ?]`;
+    const labelEl = label as HTMLElement;
+    labelEl.classList.remove("hidden");
+    labelEl.textContent = `[hooks: ?]`;
+    labelEl.dataset.status = "missing";
   }
 }
 
@@ -47,9 +61,17 @@ window.addEventListener("DOMContentLoaded", async () => {
   const hooksLabel = document.getElementById("hooks-label");
   if (hooksLabel) {
     hooksLabel.title = "Click to re-check";
-    hooksLabel.addEventListener("click", () => { refreshHooksHealth(); });
+    hooksLabel.addEventListener("click", () => {
+      refreshHooksHealth();
+    });
   }
-  window.addEventListener("focus", () => { refreshHooksHealth(); });
+  window.addEventListener("focus", () => {
+    refreshHooksHealth();
+  });
+  // Settings modal fires this when install/uninstall happens.
+  window.addEventListener("cmx:hooks-status-changed", () => {
+    refreshHooksHealth();
+  });
 
   // Global session:added / session:removed listeners.
   unlistenAdded = await listen<SessionAddedPayload>("session:added", e => {
@@ -65,6 +87,9 @@ window.addEventListener("DOMContentLoaded", async () => {
   await hydrateFromBackend(panes);
   hydrateSidebar();
 
+  // Plan 6: hydrate layout state and reconcile panes.
+  await layout.hydrateLayoutState(panes);
+
   // Resumable rows dispatch this event when body-clicked. mountAndResumeSession
   // creates the xterm/pane/listeners and invokes the backend resume_session.
   window.addEventListener("cmx:resume-row-clicked", (e: Event) => {
@@ -75,43 +100,26 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
 
   // After hydrate, no row is auto-active (Plan 5 spec — user must explicitly
-  // click a Resumable row to mount + resume). Live sessions from the previous
-  // app instance won't exist; only Resumable rows from disk.
+  // click a Resumable row to mount + resume). Layout module's focus model
+  // takes over from here.
   setActiveSession(null);
 
-  // Bar event handlers.
-  const cmdInput = document.getElementById("cmd") as HTMLInputElement;
-  const argsInput = document.getElementById("args") as HTMLInputElement;
-  const cwdInput = document.getElementById("cwd") as HTMLInputElement;
-  const spawnBtn = document.getElementById("spawn") as HTMLButtonElement;
-  const killBtn = document.getElementById("kill") as HTMLButtonElement;
-
-  spawnBtn.addEventListener("click", async () => {
-    const cmd = cmdInput.value.trim();
-    if (!cmd) return;
-    const args = argsInput.value.trim().length
-      ? argsInput.value.trim().split(/\s+/)
-      : [];
-    const cwd = cwdInput.value.trim();
-    const env: [string, string][] = [];
-    try {
-      // spawn_pty's session:added emit triggers the rest of the flow
-      // (addSession → mount xterm → setActiveSession). We don't need to await
-      // anything here besides the invoke.
-      await invoke<string>("spawn_pty", { cmd, args, cwd, env, cols: 80, rows: 24 });
-    } catch (e) {
-      console.warn("spawn_pty failed:", e);
-    }
+  // Top-bar wiring.
+  const newSessionBtn = document.getElementById("new-session") as HTMLButtonElement;
+  newSessionBtn.addEventListener("click", () => {
+    openNewSessionModal().catch(e => console.warn("openNewSessionModal failed:", e));
   });
 
-  killBtn.addEventListener("click", async () => {
-    const active = getActiveSessionId();
-    if (!active) return;
-    try {
-      await invoke("close_session", { sessionId: active });
-    } catch (e) {
-      console.warn("close_session failed:", e);
-    }
+  const settingsBtn = document.getElementById("settings") as HTMLButtonElement;
+  settingsBtn.addEventListener("click", () => {
+    openSettingsModal().catch(e => console.warn("openSettingsModal failed:", e));
+  });
+
+  const layoutSelect = document.getElementById("layout-mode") as HTMLSelectElement;
+  // Sync the dropdown to the current layout state (set by hydrate).
+  layoutSelect.value = layout.currentMode();
+  layoutSelect.addEventListener("change", () => {
+    layout.setLayoutMode(layoutSelect.value as LayoutMode);
   });
 
   // Per-session keystroke routing: listen on every visible terminal's onData.
