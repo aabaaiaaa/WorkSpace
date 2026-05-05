@@ -50,14 +50,6 @@ fn read_json(path: &Path) -> Result<Value> {
     Ok(v)
 }
 
-fn atomic_write(path: &Path, contents: &str) -> Result<()> {
-    let parent = path.parent().ok_or_else(|| anyhow!("no parent dir"))?;
-    let tmp = parent.join(format!(".{}.tmp", path.file_name().unwrap().to_string_lossy()));
-    std::fs::write(&tmp, contents)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
-}
-
 pub fn install(settings_path: &Path, helper_path: &Path, home_dir: &Path) -> Result<()> {
     ensure_within_home(settings_path, home_dir)?;
     let mut value = if settings_path.exists() {
@@ -105,7 +97,7 @@ pub fn install(settings_path: &Path, helper_path: &Path, home_dir: &Path) -> Res
         arr.push(our_entry);
     }
 
-    atomic_write(settings_path, &serde_json::to_string_pretty(&value)?)?;
+    crate::paths::atomic_write(settings_path, serde_json::to_string_pretty(&value)?.as_bytes())?;
     Ok(())
 }
 
@@ -131,7 +123,7 @@ pub fn uninstall(settings_path: &Path, home_dir: &Path) -> Result<()> {
             }
         }
     }
-    atomic_write(settings_path, &serde_json::to_string_pretty(&value)?)?;
+    crate::paths::atomic_write(settings_path, serde_json::to_string_pretty(&value)?.as_bytes())?;
     Ok(())
 }
 
