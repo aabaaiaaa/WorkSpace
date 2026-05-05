@@ -141,3 +141,35 @@ html, body {
   padding: 8px;
   box-sizing: border-box;
 }
+
+.session-row.resumable { opacity: 0.65; }
+.session-row.resumable .row-status-text {
+  font-style: italic;
+  color: #888;
+}
+
+.row-dot.state-resumable {
+  background: transparent;
+  border: 1.5px solid #888;
+  box-sizing: border-box;
+}
+
+.row-close {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #777;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  border-radius: 3px;
+  flex: 0 0 auto;
+  margin-left: 4px;
+  user-select: none;
+}
+.row-close:hover {
+  background: #3a2222;
+  color: #d77;
+}
