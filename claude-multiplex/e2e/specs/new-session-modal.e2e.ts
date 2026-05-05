@@ -1,10 +1,10 @@
 import { browser, $ } from "@wdio/globals";
-import { setTimeout as wait } from "node:timers/promises";
+import { resetTestState, waitForAppReady } from "../helpers/spawn";
 
 describe("New Session modal", () => {
-  it("opens, creates a session, closes", async () => {
-    await wait(1500);
-    await $("#new-session").waitForExist({ timeout: 30000 });
+  it("opens, fills fields, cancels cleanly", async () => {
+    resetTestState();
+    await waitForAppReady();
 
     // Click + New Session.
     await $("#new-session").click();

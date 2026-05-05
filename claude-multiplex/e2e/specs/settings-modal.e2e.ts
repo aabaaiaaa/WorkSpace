@@ -2,23 +2,12 @@ import { browser, $ } from "@wdio/globals";
 import { expect } from "chai";
 import { setTimeout as wait } from "node:timers/promises";
 import * as fs from "node:fs";
-import * as path from "node:path";
-import * as os from "node:os";
-
-function settingsPath(): string {
-  return path.join(
-    process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local"),
-    "ClaudeMultiplex",
-    "settings.json",
-  );
-}
+import { resetTestState, waitForAppReady, settingsPath } from "../helpers/spawn";
 
 describe("Settings modal", () => {
   it("opens, saves changes, persists to disk", async () => {
-    try { fs.unlinkSync(settingsPath()); } catch { /* ignore */ }
-
-    await wait(1500);
-    await $("#settings").waitForExist({ timeout: 30000 });
+    resetTestState();
+    await waitForAppReady();
 
     await $("#settings").click();
     const modal = await $(".modal.settings-modal");

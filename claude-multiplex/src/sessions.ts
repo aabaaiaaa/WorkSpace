@@ -269,6 +269,7 @@ export async function mountAndResumeSession(
   }
 
   const termHandle = mountTerminal(paneEl);
+  (paneEl as unknown as { __cmxTerm: typeof termHandle.term }).__cmxTerm = termHandle.term;
 
   // Clipboard wiring (Ctrl+V/Ctrl+C) — same as mountLiveSession.
   termHandle.term.attachCustomKeyEventHandler((event: KeyboardEvent): boolean => {

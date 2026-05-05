@@ -1,18 +1,14 @@
-import { browser, $, $$ } from "@wdio/globals";
-import { expect } from "chai";
+import { browser, $ } from "@wdio/globals";
 import { setTimeout as wait } from "node:timers/promises";
+import { resetTestState, writeTestSettings, waitForAppReady, spawnSession } from "../helpers/spawn";
 
-// Read the visible xterm screen by walking the .xterm-rows DOM. xterm renders
-// the live screen as <div> rows underneath the WebGL canvas — they stay in the
-// DOM even with the WebGL renderer enabled, which lets us assert content
-// without exposing the Terminal instance globally.
-async function readActivePaneText(): Promise<string> {
+// Read the visible xterm screen by walking the live pane's __cmxTerm buffer.
+// xterm renders to a WebGL canvas (.xterm-rows is empty), so we read the
+// buffer directly via the handle that sessions.ts attaches to the pane element.
+async function readLivePaneText(): Promise<string> {
   return browser.execute(() => {
-    const pane = document.querySelector(".pane[style*='display: block']") as HTMLElement | null;
+    const pane = document.querySelector("#panes .pane.live") as HTMLElement | null;
     if (!pane) return "";
-    // sessions.ts attaches the xterm Terminal to the pane element as
-    // __cmxTerm so we can inspect rendered text under the WebGL renderer
-    // (which paints to a canvas and leaves .xterm-rows empty).
     const term = (pane as unknown as { __cmxTerm?: { buffer: { active: { length: number; getLine(i: number): { translateToString(): string } | undefined } } } }).__cmxTerm;
     if (!term) return "";
     const buf = term.buffer.active;
@@ -26,32 +22,20 @@ async function readActivePaneText(): Promise<string> {
 }
 
 describe("scrollback rehydrate after WebView reload", () => {
-  it("xterm content survives Ctrl+R reload via get_scrollback", async () => {
-    // Give WebView2 a brief moment before polling getUrl — without this, on
-    // some runs the WebView gets stuck reporting about:blank for the entire
-    // wait window even though the app is navigating in the background.
-    await wait(1500);
+  it("xterm content survives Ctrl+R reload via get_scrollback (after click-to-resume)", async () => {
+    resetTestState();
+    writeTestSettings({
+      cmd: "cmd.exe",
+      defaultArgs: ["/c", "echo", "HYDRATE_MARKER", "&", "ping", "-n", "60", "-w", "1000", "127.0.0.1"],
+    });
+
+    await waitForAppReady();
+    await spawnSession("C:\\Windows");
+
+    // Wait for the marker to land in the live xterm.
     await browser.waitUntil(
       async () => {
-        const url = await browser.getUrl();
-        return !url.startsWith("about:");
-      },
-      { timeout: 30000, timeoutMsg: "expected page to navigate away from about:blank" },
-    );
-    await $("#spawn").waitForExist({ timeout: 10000 });
-
-    // Spawn a session that emits a known marker then sleeps. Use ping (not
-    // timeout.exe) since timeout fails on non-console stdin under the test
-    // harness — same workaround Plan 4 uses elsewhere.
-    await $("#cmd").setValue("cmd.exe");
-    await $("#args").setValue("/c echo HYDRATE_MARKER & ping -n 60 -w 1000 127.0.0.1");
-    await $("#cwd").setValue("C:\\Windows");
-    await $("#spawn").click();
-
-    // Wait for the marker to land in the xterm.
-    await browser.waitUntil(
-      async () => {
-        const text = await readActivePaneText();
+        const text = await readLivePaneText();
         return text.includes("HYDRATE_MARKER");
       },
       { timeout: 10000, timeoutMsg: "expected HYDRATE_MARKER in xterm pre-reload" },
@@ -60,14 +44,21 @@ describe("scrollback rehydrate after WebView reload", () => {
     // Reload the WebView. The Rust backend stays alive — scrollback is in-memory there.
     await browser.refresh();
     await wait(2000);
+    await waitForAppReady();
 
-    // After reload, the active pane's xterm should be re-populated from get_scrollback.
+    // Plan 6: after reload, the session appears as a Resumable placeholder.
+    // Click it to trigger mountAndResumeSession which calls get_scrollback.
+    const resumablePane = await $("#panes .pane.resumable");
+    await resumablePane.waitForExist({ timeout: 10000 });
+    await resumablePane.click();
+
+    // After click, the pane upgrades to .live and re-populates from get_scrollback.
     await browser.waitUntil(
       async () => {
-        const text = await readActivePaneText();
+        const text = await readLivePaneText();
         return text.includes("HYDRATE_MARKER");
       },
-      { timeout: 10000, timeoutMsg: "expected HYDRATE_MARKER restored after reload" },
+      { timeout: 10000, timeoutMsg: "expected HYDRATE_MARKER restored after reload + click-to-resume" },
     );
   });
 });

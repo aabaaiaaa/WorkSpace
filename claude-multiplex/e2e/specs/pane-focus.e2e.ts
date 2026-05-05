@@ -1,41 +1,22 @@
-import { browser, $, $$ } from "@wdio/globals";
+import { $, $$ } from "@wdio/globals";
 import { expect } from "chai";
 import { setTimeout as wait } from "node:timers/promises";
-import * as fs from "node:fs";
-import * as path from "node:path";
-import * as os from "node:os";
-
-function settingsPath(): string {
-  return path.join(
-    process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local"),
-    "ClaudeMultiplex",
-    "settings.json",
-  );
-}
+import { resetTestState, writeTestSettings, waitForAppReady, spawnSession } from "../helpers/spawn";
 
 describe("Pane focus", () => {
-  it("clicking sidebar row focuses the corresponding pane", async () => {
-    fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
-    fs.writeFileSync(
-      settingsPath(),
-      JSON.stringify({ default_cmd: "cmd.exe", default_args: ["/c", "ping", "-n", "120", "-w", "1000", "127.0.0.1"] }),
-    );
+  it("clicking sidebar row focuses the corresponding pane and marks the row active", async () => {
+    resetTestState();
+    writeTestSettings({
+      cmd: "cmd.exe",
+      defaultArgs: ["/c", "ping", "-n", "120", "-w", "1000", "127.0.0.1"],
+    });
 
-    await wait(1500);
-    await $("#new-session").waitForExist({ timeout: 30000 });
+    await waitForAppReady();
 
-    for (let i = 0; i < 2; i++) {
-      await $("#new-session").click();
-      const modal = await $(".modal.new-session-modal");
-      await modal.waitForExist({ timeout: 5000 });
-      await modal.$("[data-field='cwd']").setValue(i === 0 ? "C:\\Windows" : "C:\\Users");
-      await modal.$("button.primary").click();
-      await browser.waitUntil(
-        async () => !(await $(".modal.new-session-modal").isExisting()),
-        { timeout: 5000 },
-      );
-      await wait(500);
-    }
+    await spawnSession("C:\\Windows");
+    await wait(500);
+    await spawnSession("C:\\Users");
+    await wait(500);
 
     const rows = await $$(".session-row");
     const idA = (await rows[0].getAttribute("data-session-id")) ?? "";
@@ -47,6 +28,9 @@ describe("Pane focus", () => {
     let paneB = await $(`.pane[data-session-id="${idB}"]`);
     expect((await paneA.getAttribute("class")) ?? "").to.include("focused");
     expect((await paneB.getAttribute("class")) ?? "").to.not.include("focused");
+    // Plan 6 (C1 fix): sidebar .active should follow .focused
+    let rowA = await $(`.session-row[data-session-id="${idA}"]`);
+    expect((await rowA.getAttribute("class")) ?? "").to.include("active");
 
     await rows[1].click();
     await wait(300);
@@ -54,5 +38,9 @@ describe("Pane focus", () => {
     paneB = await $(`.pane[data-session-id="${idB}"]`);
     expect((await paneA.getAttribute("class")) ?? "").to.not.include("focused");
     expect((await paneB.getAttribute("class")) ?? "").to.include("focused");
+    rowA = await $(`.session-row[data-session-id="${idA}"]`);
+    let rowB = await $(`.session-row[data-session-id="${idB}"]`);
+    expect((await rowA.getAttribute("class")) ?? "").to.not.include("active");
+    expect((await rowB.getAttribute("class")) ?? "").to.include("active");
   });
 });

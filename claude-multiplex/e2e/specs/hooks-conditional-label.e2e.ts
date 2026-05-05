@@ -1,11 +1,12 @@
 import { $ } from "@wdio/globals";
 import { expect } from "chai";
 import { setTimeout as wait } from "node:timers/promises";
+import { resetTestState, waitForAppReady } from "../helpers/spawn";
 
 describe("Hooks label visibility", () => {
   it("hidden when healthy; shown after Uninstall; hidden after Install", async () => {
-    await wait(1500);
-    await $("#settings").waitForExist({ timeout: 30000 });
+    resetTestState();
+    await waitForAppReady();
 
     // Open Settings + Install (ensure healthy starting state)
     await $("#settings").click();

@@ -1,28 +1,19 @@
-import { browser, $, $$ } from "@wdio/globals";
+import { browser, $ } from "@wdio/globals";
 import { expect } from "chai";
-import { setTimeout as wait } from "node:timers/promises";
+import { resetTestState, writeTestSettings, waitForAppReady, spawnSession, closeActiveSessionRow } from "../helpers/spawn";
 
 describe("session lifecycle (fade + remove)", () => {
-  it("kill button transitions row to closed and removes it after 3s", async () => {
-    // tauri-driver sometimes opens the WebView on about:blank before the app
-    // navigates to tauri.localhost/. Wait for the real page to be loaded first.
-    await browser.waitUntil(
-      async () => {
-        const url = await browser.getUrl();
-        return !url.startsWith("about:");
-      },
-      { timeout: 15000, timeoutMsg: "expected page to navigate away from about:blank" },
-    );
-    // Wait for the UI to finish initialising before interacting with form fields.
-    await $("#spawn").waitForExist({ timeout: 10000 });
+  it("row close ✕ transitions row to closed and removes it after 3s", async () => {
+    resetTestState();
+    writeTestSettings({
+      cmd: "cmd.exe",
+      defaultArgs: ["/c", "ping", "-n", "60", "-w", "1000", "127.0.0.1"],
+    });
 
-    // Spawn one session with a fast-exit child so the test isn't slow.
-    // We use cmd /c "echo hi & timeout 60" so it stays alive for the test
-    // duration but exits cleanly when killed.
-    await $("#cmd").setValue("cmd.exe");
-    await $("#args").setValue("/c ping -n 60 -w 1000 127.0.0.1");
-    await $("#cwd").setValue("C:\\Windows");
-    await $("#spawn").click();
+    await waitForAppReady();
+
+    // Spawn one session.
+    await spawnSession("C:\\Windows");
 
     // Wait for the row to appear.
     const row = await $(".session-row");
@@ -30,8 +21,8 @@ describe("session lifecycle (fade + remove)", () => {
     const sessionId = await row.getAttribute("data-session-id");
     expect(sessionId).to.be.a("string");
 
-    // Click Kill.
-    await $("#kill").click();
+    // Click the per-row × close button (Plan 6 replacement for the old #kill button).
+    await closeActiveSessionRow();
 
     // Within ~1s, the row should have the `fading` class (state=closed).
     await browser.waitUntil(

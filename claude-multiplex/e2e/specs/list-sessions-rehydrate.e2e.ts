@@ -1,30 +1,22 @@
 import { browser, $, $$ } from "@wdio/globals";
 import { expect } from "chai";
 import { setTimeout as wait } from "node:timers/promises";
+import { resetTestState, writeTestSettings, waitForAppReady, spawnSession } from "../helpers/spawn";
 
 describe("list_sessions hydration after WebView reload", () => {
   it("rebuilds the sidebar from list_sessions on reload", async () => {
-    // tauri-driver sometimes opens the WebView on about:blank before the app
-    // navigates to tauri.localhost/. Wait for the real page to be loaded first.
-    await browser.waitUntil(
-      async () => {
-        const url = await browser.getUrl();
-        return !url.startsWith("about:");
-      },
-      { timeout: 15000, timeoutMsg: "expected page to navigate away from about:blank" },
-    );
-    // Wait for the UI to finish initialising before interacting with form fields.
-    await $("#spawn").waitForExist({ timeout: 10000 });
+    resetTestState();
+    writeTestSettings({
+      cmd: "cmd.exe",
+      defaultArgs: ["/c", "ping", "-n", "120", "-w", "1000", "127.0.0.1"],
+    });
+
+    await waitForAppReady();
 
     // Spawn two sessions.
-    await $("#cmd").setValue("cmd.exe");
-    await $("#args").setValue("/c ping -n 120 -w 1000 127.0.0.1");
-    await $("#cwd").setValue("C:\\Windows");
-    await $("#spawn").click();
+    await spawnSession("C:\\Windows");
     await wait(500);
-
-    await $("#cwd").setValue("C:\\Windows\\System32");
-    await $("#spawn").click();
+    await spawnSession("C:\\Windows\\System32");
     await wait(500);
 
     // Capture session_ids before reload.
