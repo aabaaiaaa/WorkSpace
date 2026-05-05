@@ -726,3 +726,13 @@ pub fn list_sessions(state: tauri::State<'_, Arc<Store>>) -> Result<Vec<SessionI
     infos.sort_by(|a, b| b.last_event_at_ms.cmp(&a.last_event_at_ms));
     Ok(infos)
 }
+
+#[tauri::command]
+pub fn get_settings() -> Result<crate::settings::Settings, String> {
+    crate::settings::load().map_err(|e| format!("load: {e}"))
+}
+
+#[tauri::command]
+pub fn save_settings(settings: crate::settings::Settings) -> Result<(), String> {
+    crate::settings::save(&settings).map_err(|e| format!("save: {e}"))
+}
