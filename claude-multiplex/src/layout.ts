@@ -3,10 +3,9 @@ import { findSession, getAllSessions, type SessionEntry } from "./sessions";
 import { mountAndResumeSession } from "./sessions";
 import { openSlotPicker, type SlotCandidate } from "./modals/slot_picker";
 
-// SessionEntry and mountAndResumeSession are imported now for use in T15–T17;
-// suppress unused-locals errors until those tasks land.
+// SessionEntry is referenced by helpers in T16/T17; suppress unused-locals
+// errors until those tasks land.
 void (null as unknown as SessionEntry);
-void mountAndResumeSession;
 // openSlotPicker is used in T16 (assignSessionToSlot); referenced here to
 // keep the import live.
 void openSlotPicker;
@@ -100,8 +99,84 @@ function rerender(): void {
   }
 }
 
+function visibleSessionsAuto(): SessionEntry[] {
+  return getAllSessions(); // sorted by lastEventAtMs desc
+}
+
+function gridClassForCount(n: number): string {
+  if (n <= 1) return "grid-1x1";
+  if (n === 2) return "grid-1x2";
+  if (n <= 4) return "grid-2x2";
+  if (n <= 6) return "grid-3x2";
+  if (n <= 9) return "grid-3x3";
+  return "grid-4x4";
+}
+
 function renderAuto(): void {
-  // Implemented in Task 15
+  if (!panesContainer) return;
+  const visible = visibleSessionsAuto();
+  panesContainer.className = `panes ${gridClassForCount(visible.length)}`;
+  reconcilePanes(visible.map(s => s.sessionId));
+}
+
+function reconcilePanes(orderedSessionIds: string[]): void {
+  if (!panesContainer) return;
+  // Detach existing panes from the container (kept alive via SessionEntry.paneEl).
+  // Then re-attach them in the order the layout dictates.
+  panesContainer.innerHTML = "";
+  for (const sessionId of orderedSessionIds) {
+    const entry = findSession(sessionId);
+    if (!entry) continue;
+    let pane: HTMLDivElement | null = entry.paneEl;
+    if (!pane) {
+      pane = createResumablePanePlaceholder(entry);
+      entry.paneEl = pane;
+    }
+    panesContainer.appendChild(pane);
+    if (entry.termHandle) entry.termHandle.fit.fit();
+  }
+  applyFocusBorder();
+}
+
+function createResumablePanePlaceholder(entry: SessionEntry): HTMLDivElement {
+  const pane = document.createElement("div");
+  pane.className = "pane resumable";
+  pane.dataset.sessionId = entry.sessionId;
+  pane.innerHTML = `
+    <div class="resumable-content">
+      <div class="resumable-name">${escapeHtml(entry.name)}</div>
+      <div class="resumable-hint">Click to resume</div>
+    </div>
+  `;
+  pane.addEventListener("click", () => {
+    if (pane.classList.contains("resumable") && panesContainer) {
+      mountAndResumeSession(entry.sessionId, panesContainer).catch(err =>
+        console.warn("mountAndResumeSession failed:", err),
+      );
+    }
+  });
+  return pane;
+}
+
+function applyFocusBorder(): void {
+  if (!panesContainer) return;
+  panesContainer.querySelectorAll<HTMLElement>(".pane.focused").forEach(el =>
+    el.classList.remove("focused"),
+  );
+  if (focusedSessionId) {
+    const pane = panesContainer.querySelector<HTMLElement>(
+      `.pane[data-session-id="${focusedSessionId}"]`,
+    );
+    if (pane) pane.classList.add("focused");
+  }
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 function renderFixed(): void {
