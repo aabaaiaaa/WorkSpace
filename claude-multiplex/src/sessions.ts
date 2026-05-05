@@ -132,6 +132,19 @@ export async function addSession(
     }
   });
 
+  // Keep the backend PTY's reported size in sync with what xterm is rendering.
+  // FitAddon recomputes cols/rows on initial mount, window resize, and pane
+  // swap (setActiveSession calls fit.fit()); xterm.js fires `onResize` whenever
+  // those dimensions actually change. Without this, claude (and any other TUI)
+  // formats output for the spawn-time hardcoded 80×24 while xterm renders at a
+  // wider/taller pane size — cursor positioning lands in the wrong columns and
+  // long lines wrap incorrectly.
+  termHandle.term.onResize(({ cols, rows }) => {
+    invoke("pty_resize", { sessionId: payload.session_id, cols, rows }).catch(e =>
+      console.warn("pty_resize failed:", e)
+    );
+  });
+
   // Hydrate from backend scrollback BEFORE subscribing to pty:data so:
   //  - snapshot bytes are written into xterm first (correct visual order)
   //  - then we listen so any new chunks appear after the snapshot
