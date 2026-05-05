@@ -27,19 +27,35 @@ pub enum State {
     Resumable,
 }
 
+/// PTY-bound resources held only while a session is actively running. Becomes
+/// `None` (dropped) when the session ends — at which point the row in the
+/// sidebar transitions to Closed/Error and is removed via lifecycle::schedule_removal.
+/// Also `None` for sessions hydrated from disk on app start (state=Resumable).
+pub struct LiveSession {
+    pub pty: PtySession,
+    /// Frontend signals true via mark_session_ready after subscribing to per-session
+    /// listeners. The spawn_pty emitter thread spin-waits on this flag before pumping
+    /// bytes — without this, early bytes (e.g., ConPTY DSR query) get dropped.
+    pub ready: Arc<AtomicBool>,
+    pub job: Arc<JobHandle>,
+    pub scrollback: Arc<Mutex<ScrollbackBuffer>>,
+    /// Captured at spawn for the watcher's pid-match check (suppresses
+    /// dispatch when the live session has been replaced or removed).
+    pub pid: u32,
+}
+
 pub struct SessionRecord {
     pub state: State,
     pub last_event_at_ms: i64,
     pub claude_session_id: Option<String>,
-    pub pty: PtySession,
-    /// Frontend signals true via `mark_session_ready` after subscribing to per-session
-    /// listeners. The spawn_pty emitter thread spin-waits on this flag before pumping
-    /// bytes from the PTY channel — without this, early bytes (e.g., ConPTY's DSR
-    /// query) are emitted before the frontend listener registers and silently dropped.
-    pub ready: Arc<AtomicBool>,
-    pub job: Arc<JobHandle>,
-    pub scrollback: Arc<Mutex<ScrollbackBuffer>>,
     pub name: String,
+    /// Persisted spawn context — needed to resume the session.
+    pub cwd: String,
+    pub cmd: String,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+    /// `Some` while running; `None` for Resumable rows hydrated from disk.
+    pub live: Option<LiveSession>,
 }
 
 #[derive(Default)]
