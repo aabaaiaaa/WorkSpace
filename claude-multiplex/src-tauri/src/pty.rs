@@ -22,7 +22,7 @@ pub fn spawn(
     cols: u16,
     rows: u16,
     scrollback: Arc<Mutex<ScrollbackBuffer>>,
-) -> Result<(PtySession, Receiver<Vec<u8>>, JobHandle)> {
+) -> Result<(PtySession, Receiver<Vec<u8>>, Arc<JobHandle>)> {
     let pty_system = native_pty_system();
     let pair = pty_system.openpty(PtySize {
         rows,
@@ -52,8 +52,46 @@ pub fn spawn(
     let pid = child
         .process_id()
         .ok_or_else(|| anyhow::anyhow!("could not get PTY child PID"))?;
-    let job = JobHandle::new()?;
+    tracing::info!(pid, cmd = %cmd, "pty child spawned");
+    let job = Arc::new(JobHandle::new()?);
     job.assign_pid(pid)?;
+
+    // Spawn a watcher thread that blocks on the child's exit handle. When the
+    // immediate PTY child dies (clean exit OR external Task Manager kill OR
+    // any other reason), the watcher calls job.terminate() to reap any
+    // descendants still in the job. That in turn closes their handles to the
+    // PTY's slave, the master's reader sees EOF, the pump thread exits, and
+    // the spawn_pty emitter thread's post-EOF logic dispatches the state
+    // change. Without this watcher, an external kill of the immediate child
+    // leaves descendants alive holding the slave open, blocking PTY EOF and
+    // stranding the row in its previous state.
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE,
+        };
+        let job_for_watcher = Arc::clone(&job);
+        thread::spawn(move || {
+            let h = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+            if h.is_null() {
+                tracing::warn!(pid, "child watcher: OpenProcess failed");
+                return;
+            }
+            let result = unsafe { WaitForSingleObject(h, INFINITE) };
+            unsafe { CloseHandle(h) };
+            if result == WAIT_OBJECT_0 {
+                tracing::info!(
+                    pid,
+                    "child watcher: child exited; terminating job to reap survivors"
+                );
+                if let Err(e) = job_for_watcher.terminate() {
+                    tracing::warn!(pid, error = ?e, "child watcher: job.terminate failed");
+                }
+            } else {
+                tracing::warn!(pid, result, "child watcher: WaitForSingleObject unexpected result");
+            }
+        });
+    }
 
     let writer = pair.master.take_writer()?;
     let mut reader = pair.master.try_clone_reader()?;

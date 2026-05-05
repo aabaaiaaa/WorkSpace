@@ -36,7 +36,7 @@ pub struct SessionRecord {
     /// bytes from the PTY channel — without this, early bytes (e.g., ConPTY's DSR
     /// query) are emitted before the frontend listener registers and silently dropped.
     pub ready: Arc<AtomicBool>,
-    pub job: JobHandle,
+    pub job: Arc<JobHandle>,
     pub scrollback: Arc<Mutex<ScrollbackBuffer>>,
     pub name: String,
 }
