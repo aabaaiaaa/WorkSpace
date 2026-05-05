@@ -279,58 +279,63 @@ pub fn pty_resize(
     live.pty.resize(cols, rows).map_err(|e| format!("resize failed: {e}"))
 }
 
+/// Closes a session — the production replacement for pty_kill. Frontend
+/// per-row ✕ button calls this. Branches on whether the session is live:
+/// live → terminate the job tree + dispatch SessionEnd (existing flow);
+/// resumable → delete the persistence file + remove from store + emit
+/// session:removed (no PTY to kill, no fade — the row was never running
+/// in this app instance).
 #[tauri::command]
-pub fn pty_kill(
+pub fn close_session(
     state: tauri::State<'_, Arc<Store>>,
     removed_emit: tauri::State<'_, RemovedEmit>,
     emit: tauri::State<'_, hook_server::EmitFn>,
     session_id: String,
 ) -> Result<(), String> {
-    // 1. Terminate the entire process tree atomically. JobHandle.terminate()
-    //    fires TerminateJobObject(handle, 1) — no manual TerminateProcess walk.
-    //    The previous `record.pty.kill()` only killed the immediate child
-    //    (Plan 3 bug); descendants like cmd.exe / claude-tool.exe stayed
-    //    orphaned. Job Objects bind the whole tree.
-    {
+    let was_live = {
         let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
-        let Some(record) = sessions.get(&session_id) else {
-            return Err(format!("unknown session_id: {session_id}"));
-        };
-        let Some(live) = record.live.as_ref() else {
-            return Err(format!("session {session_id} is resumable; nothing to kill"));
-        };
-        live.job
-            .terminate()
-            .map_err(|e| format!("kill failed: {e}"))?;
+        match sessions.get(&session_id) {
+            Some(r) => Some(r.live.is_some()),
+            None => None,
+        }
+    };
+    match was_live {
+        Some(true) => {
+            // Live: terminate the job tree + dispatch SessionEnd. dispatch_event
+            // will handle persistence::delete + schedule_removal.
+            {
+                let sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
+                if let Some(live) = sessions.get(&session_id).and_then(|r| r.live.as_ref()) {
+                    live.job
+                        .terminate()
+                        .map_err(|e| format!("terminate: {e}"))?;
+                }
+            }
+            let _ = crate::dispatch::dispatch_event(
+                state.inner(),
+                &session_id,
+                HookEvent::SessionEnd,
+                None,
+                emit.inner(),
+                removed_emit.inner(),
+            );
+            Ok(())
+        }
+        Some(false) => {
+            // Resumable: delete file + remove from store + emit session:removed.
+            // No fade — the row was never running in this app instance.
+            if let Err(e) = crate::persistence::delete(&session_id) {
+                tracing::warn!(error = ?e, session = %session_id, "persistence::delete on resumable close failed");
+            }
+            {
+                let mut sessions = state.sessions.lock().map_err(|e| format!("lock failed: {e}"))?;
+                sessions.remove(&session_id);
+            }
+            (removed_emit.inner())(&session_id);
+            Ok(())
+        }
+        None => Err(format!("unknown session_id: {session_id}")),
     }
-
-    // 2. Dispatch SessionEnd through the state machine — emits state change,
-    //    schedules 3-second removal. dispatch_event handles all three.
-    //
-    // Note on dual-schedule + transient state flip: pty_kill schedules
-    // removal at SessionEnd here, AND the spawn_pty emitter thread (after
-    // the kill causes PTY EOF) also dispatches — but with ChildExitNonZero
-    // because TerminateJobObject sets the child exit code to 1. So the
-    // sequence the frontend sees is:
-    //   1. session:state{state: Closed}      (this dispatch)
-    //   2. session:state{state: Error}       (emitter thread, Closed→Error)
-    //   3. session:removed                   (lifecycle timer #1, 3s later)
-    //   4. session:removed                   (lifecycle timer #2)
-    // The Error flip during the 3s fade is cosmetic — the frontend's
-    // Map-based session tracking tolerates the duplicate session:removed
-    // (idempotent removal). A future cleanup could add a `user_killed`
-    // flag on SessionRecord so the emitter thread suppresses its dispatch
-    // when the kill was user-initiated; until then, this is documented
-    // pre-existing behavior, not a T14 regression.
-    let _ = crate::dispatch::dispatch_event(
-        state.inner(),
-        &session_id,
-        crate::state_store::HookEvent::SessionEnd,
-        None,
-        emit.inner(),
-        removed_emit.inner(),
-    );
-    Ok(())
 }
 
 fn settings_path() -> Result<PathBuf, String> {

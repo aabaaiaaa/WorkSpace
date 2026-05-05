@@ -24,7 +24,7 @@ pub fn run() {
             commands::spawn_pty,
             commands::pty_write,
             commands::pty_resize,
-            commands::pty_kill,
+            commands::close_session,
             commands::install_hooks,
             commands::uninstall_hooks,
             commands::hooks_health,

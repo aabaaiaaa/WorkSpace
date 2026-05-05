@@ -92,9 +92,9 @@ window.addEventListener("DOMContentLoaded", async () => {
     const active = getActiveSessionId();
     if (!active) return;
     try {
-      await invoke("pty_kill", { sessionId: active });
+      await invoke("close_session", { sessionId: active });
     } catch (e) {
-      console.warn("pty_kill failed:", e);
+      console.warn("close_session failed:", e);
     }
   });
 
