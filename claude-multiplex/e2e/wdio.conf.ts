@@ -158,6 +158,10 @@ export const config: WebdriverIO.Config = {
   beforeSession: async () => {
     if (os.platform() !== "win32") return;
     const { execSync } = await import("node:child_process");
+    // Kill any stale app process. Job Object should reap descendants, but in
+    // case it doesn't (e.g. process-tree-kill spec leaves orphan cmd.exe
+    // children), we accept those — they'll cycle out via OS over the next
+    // few seconds and don't conflict with the WebView2 launch.
     try {
       execSync("taskkill /F /IM claude-multiplex.exe", { stdio: "ignore", shell: "cmd.exe" });
     } catch {
@@ -182,8 +186,9 @@ export const config: WebdriverIO.Config = {
         }
       }
     } catch { /* ignore */ }
-    // Brief settle so the OS releases handles before tauri-driver launches the new session.
-    await wait(300);
+    // Settle so the OS releases handles before tauri-driver launches the new
+    // session. Empirically 300ms is too short on a busy machine — bump to 1.5s.
+    await wait(1500);
   },
 
   onComplete: async () => {

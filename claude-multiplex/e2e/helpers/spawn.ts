@@ -47,16 +47,21 @@ export function writeTestSettings(opts: {
  * Plan 6 top-bar #new-session button to be in the DOM. This is the
  * canonical "app is up" signal for e2e tests.
  *
- * Default timeout is 45s — WebView2 cold-start in CI can take well over
- * the standard 30s.
+ * Default timeout is 90s — WebView2 cold-start in tauri-driver is highly
+ * variable; on a busy machine subsequent specs can take well over 60s
+ * for the very first navigation.
  */
-export async function waitForAppReady(timeoutMs = 45000): Promise<void> {
+export async function waitForAppReady(timeoutMs = 90000): Promise<void> {
   await browser.waitUntil(
     async () => {
-      const url = await browser.getUrl();
-      return !url.startsWith("about:");
+      try {
+        const url = await browser.getUrl();
+        return !url.startsWith("about:");
+      } catch {
+        return false;
+      }
     },
-    { timeout: timeoutMs, timeoutMsg: "expected page to navigate away from about:blank" },
+    { timeout: timeoutMs, timeoutMsg: "expected page to navigate away from about:blank", interval: 250 },
   );
   await $("#new-session").waitForExist({ timeout: timeoutMs });
 }
