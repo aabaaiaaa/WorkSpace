@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { findSession, getAllSessions, type SessionEntry } from "./sessions";
+import { findSession, getAllSessions, setActiveSession, type SessionEntry } from "./sessions";
 import { mountAndResumeSession } from "./sessions";
 import { openSlotPicker, type SlotCandidate } from "./modals/slot_picker";
 
@@ -18,6 +18,7 @@ let state: LayoutState = { mode: "auto", assignments: [] };
 let focusedSessionId: string | null = null;
 let panesContainer: HTMLElement | null = null;
 let saveTimer: number | null = null;
+let hydrating = true;
 
 /**
  * Load layout state from disk, validate against existing sessions,
@@ -35,6 +36,7 @@ export async function hydrateLayoutState(container: HTMLElement): Promise<void> 
   // Validate assignments — drop any that reference unknown sessions.
   state.assignments = state.assignments.map(id => (id && findSession(id) ? id : null));
   rerender();
+  hydrating = false;
 }
 
 export function currentMode(): LayoutMode {
@@ -59,6 +61,7 @@ export function focusedSession(): string | null {
 }
 
 function persistLayout(): void {
+  if (hydrating) return;
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => {
     invoke("save_layout_state", { layout: state }).catch(e =>
@@ -327,8 +330,11 @@ export function focusPane(sessionId: string): void {
   if (entry?.termHandle) {
     entry.termHandle.term.focus();
   }
-  // Sidebar's .active class follows the focused pane.
-  // (The sidebar's setActiveSession routes through here in Plan 6.)
+  // Plan 6 spec: sidebar .active class follows the focused pane.
+  // setActiveSession will call back into focusPane(sessionId), but the
+  // early-return guard above (focusedSessionId === sessionId) already
+  // matches at that point, so the recursion terminates immediately.
+  setActiveSession(sessionId);
 }
 
 function attachLiveClickHandler(pane: HTMLElement, sessionId: string): void {
