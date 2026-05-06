@@ -6,6 +6,7 @@ pub mod layout_state;
 mod repos_state;
 mod scan_roots_state;
 mod panel_state;
+mod repos;
 pub mod lifecycle;
 pub mod paths;
 pub mod persistence;
