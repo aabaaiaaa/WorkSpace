@@ -5,6 +5,7 @@ pub mod job_object;
 pub mod layout_state;
 mod repos_state;
 mod scan_roots_state;
+mod panel_state;
 pub mod lifecycle;
 pub mod paths;
 pub mod persistence;
