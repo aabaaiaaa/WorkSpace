@@ -3,6 +3,7 @@ pub mod dispatch;
 pub mod hook_server;
 pub mod job_object;
 pub mod layout_state;
+mod repos_state;
 pub mod lifecycle;
 pub mod paths;
 pub mod persistence;
