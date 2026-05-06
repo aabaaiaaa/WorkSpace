@@ -97,11 +97,15 @@ html, body {
   padding: 8px 10px;
   border-bottom: 1px solid #232323;
   cursor: pointer;
-  transition: opacity 3s linear;
 }
 .session-row:hover { background: #252525; }
 .session-row.active { background: #2a3540; }
-.session-row.fading { opacity: 0; }
+/* Fade-out animation for closed/error rows; scoped so other opacity changes
+   (e.g. .resumable, .hidden-from-grid) take effect instantly. */
+.session-row.fading {
+  transition: opacity 3s linear;
+  opacity: 0;
+}
 
 .row-line-1 {
   display: flex;
@@ -331,8 +335,10 @@ html, body {
   100% { opacity: 0; }
 }
 
-/* Sidebar dim for sessions not in the grid */
-.session-row.hidden-from-grid { opacity: 0.5; }
+/* Sidebar dim for sessions not in the grid. Lower opacity than .resumable
+   (0.65) so the two states are clearly distinguishable when both apply. */
+.session-row.hidden-from-grid { opacity: 0.4; }
+.session-row.hidden-from-grid .row-name { font-style: italic; }
 .session-row.hidden-from-grid:hover { opacity: 0.85; }
 
 /* Hover-only "remove from grid" button on each pane */

@@ -21,16 +21,15 @@ function buildRow(session: SessionEntry): HTMLElement {
   row.dataset.sessionId = session.sessionId;
   row.dataset.uniq = crypto.randomUUID();
   row.addEventListener("click", () => {
+    // Plan 8: always make sure the session is visible in the grid first
+    // (re-attaches a hidden pane / jumps to its page). For resumable rows we
+    // also dispatch the resume event, which mounts xterm and upgrades the
+    // placeholder paneEl to live in place.
+    layout.showSessionInGrid(session.sessionId);
     if (session.lastState === "resumable") {
-      // Resumable rows resume on body click. The actual mount + invoke is
-      // handled by sessions.ts (which has the panes container + listener
-      // setup). We dispatch a custom event so sidebar.ts stays UI-only.
       window.dispatchEvent(
         new CustomEvent("cmx:resume-row-clicked", { detail: { sessionId: session.sessionId } })
       );
-    } else {
-      // Plan 8: uniform path — show on grid (handles already-on-grid + hidden + auto-jump).
-      layout.showSessionInGrid(session.sessionId);
     }
   });
   row.addEventListener("mouseenter", () => {

@@ -73,6 +73,10 @@ export async function hydrateLayoutState(container: HTMLElement): Promise<void> 
   if (state.currentPage < 0) state.currentPage = 0;
   if (state.currentPage >= pageCount()) state.currentPage = pageCount() - 1;
   rerender();
+  // Sidebar rows added during hydrateFromBackend ran refreshSidebarHiddenState
+  // before assignments existed (so they all flagged hidden-from-grid). Refresh
+  // now that assignments are populated.
+  refreshSidebarHiddenState();
   hydrating = false;
 }
 
