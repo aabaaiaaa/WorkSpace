@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { open as openFolderDialog } from "@tauri-apps/plugin-dialog";
 
 export type RepoKind = "git" | "folder";
 
@@ -207,4 +208,44 @@ function buildDirRow(entry: DirEntryView): HTMLDivElement {
   });
   row.appendChild(header);
   return row;
+}
+
+export interface PanelButtons {
+  scanBtn: HTMLButtonElement;
+  addBtn: HTMLButtonElement;
+  newSessionBtn: HTMLButtonElement;
+}
+
+export function wirePanelButtons(buttons: PanelButtons, onSpawn: (cwd: string) => void): void {
+  buttons.scanBtn.addEventListener("click", async () => {
+    try {
+      const picked = await openFolderDialog({ directory: true });
+      if (typeof picked !== "string") return;
+      const result = await invoke<{ added: RepoEntryView[]; skippedDuplicates: number; rootId: string }>(
+        "scan_for_repos",
+        { rootPath: picked },
+      );
+      console.info(`[plan-9] scan: added=${result.added.length} skipped=${result.skippedDuplicates}`);
+    } catch (e) {
+      console.warn("scan_for_repos failed:", e);
+    }
+    await reloadEntries();
+  });
+
+  buttons.addBtn.addEventListener("click", async () => {
+    try {
+      const picked = await openFolderDialog({ directory: true });
+      if (typeof picked !== "string") return;
+      await invoke("add_folder", { path: picked });
+    } catch (e) {
+      console.warn("add_folder failed:", e);
+    }
+    await reloadEntries();
+  });
+
+  buttons.newSessionBtn.addEventListener("click", () => {
+    const sel = selectedFolder();
+    if (!sel) return;
+    onSpawn(sel.path);
+  });
 }
