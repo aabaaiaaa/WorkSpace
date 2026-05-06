@@ -91,6 +91,15 @@ export function focusedSession(): string | null {
   return focusedSessionId;
 }
 
+function jumpToPage(page: number): void {
+  if (page < 0 || page >= pageCount()) return;
+  if (state.currentPage === page) return;
+  state.currentPage = page;
+  flashPageIndicator();
+  persistLayout();
+}
+void jumpToPage;
+
 function persistLayout(): void {
   if (hydrating) return;
   if (saveTimer !== null) clearTimeout(saveTimer);
@@ -377,6 +386,41 @@ export function onSessionAdded(sessionId: string): void {
   persistLayout();
 }
 
+export function showSessionInGrid(sessionId: string): void {
+  const entry = findSession(sessionId);
+  if (!entry) return;
+  // Already in the grid: jump to its page and focus.
+  const existing = state.assignments.indexOf(sessionId);
+  if (existing >= 0) {
+    const targetPage = pageOfSlot(existing);
+    if (state.currentPage !== targetPage) {
+      state.currentPage = targetPage;
+      flashPageIndicator();
+      persistLayout();
+    }
+    rerender();
+    focusPane(sessionId);
+    return;
+  }
+  // Hidden — assign to first empty slot, or append at the end.
+  let idx = state.assignments.findIndex(s => s === null);
+  if (idx < 0) {
+    state.assignments.push(sessionId);
+    idx = state.assignments.length - 1;
+  } else {
+    state.assignments[idx] = sessionId;
+  }
+  const targetPage = pageOfSlot(idx);
+  if (state.currentPage !== targetPage) {
+    state.currentPage = targetPage;
+    flashPageIndicator();
+  }
+  rerender();
+  focusPane(sessionId);
+  refreshSidebarHiddenState();
+  persistLayout();
+}
+
 export function removeSessionFromGrid(sessionId: string): void {
   const idx = state.assignments.indexOf(sessionId);
   if (idx < 0) return;
@@ -537,7 +581,15 @@ window.addEventListener("cmx:settings-changed", () => {
 });
 
 function flashPageIndicator(): void {
-  // Implemented in Task 11
+  if (!panesContainer) return;
+  // Spam-click safety: drop any existing indicator before adding a new one.
+  panesContainer.querySelectorAll(".page-indicator").forEach(el => el.remove());
+  const ind = document.createElement("div");
+  ind.className = "page-indicator";
+  ind.textContent = `${state.currentPage + 1} / ${pageCount()}`;
+  panesContainer.appendChild(ind);
+  // The CSS animation runs once and ends with opacity 0; remove from DOM after the duration.
+  window.setTimeout(() => ind.remove(), 1300);
 }
 
 function renderPageNav(): void {
