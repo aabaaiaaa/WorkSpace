@@ -274,6 +274,85 @@ fn _wipe_for_tests() {
     let _ = scan_roots_state::save(&ScanRootsFile::default());
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct ScanRootView {
+    pub id: String,
+    pub path: String,
+    #[serde(rename = "lastScannedAtMs")]
+    pub last_scanned_at_ms: i64,
+    pub exists: bool,
+}
+
+#[tauri::command]
+pub fn list_scan_roots() -> Result<Vec<ScanRootView>, String> {
+    let f = scan_roots_state::load().map_err(|e| format!("load: {e}"))?;
+    Ok(f.roots
+        .iter()
+        .map(|r| ScanRootView {
+            id: r.id.clone(),
+            path: r.path.clone(),
+            last_scanned_at_ms: r.last_scanned_at_ms,
+            exists: Path::new(&r.path).is_dir(),
+        })
+        .collect())
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RootRefreshResult {
+    #[serde(rename = "rootId")]
+    pub root_id: String,
+    pub path: String,
+    pub added: u32,
+    #[serde(rename = "skippedDuplicates")]
+    pub skipped_duplicates: u32,
+    pub missing: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RefreshResult {
+    #[serde(rename = "perRoot")]
+    pub per_root: Vec<RootRefreshResult>,
+}
+
+#[tauri::command]
+pub fn refresh_all_scan_roots() -> Result<RefreshResult, String> {
+    let f = scan_roots_state::load().map_err(|e| format!("load: {e}"))?;
+    let mut out = Vec::new();
+    for r in f.roots.iter() {
+        if !Path::new(&r.path).is_dir() {
+            out.push(RootRefreshResult {
+                root_id: r.id.clone(),
+                path: r.path.clone(),
+                added: 0,
+                skipped_duplicates: 0,
+                missing: true,
+            });
+            continue;
+        }
+        let res = scan_for_repos(r.path.clone()).map_err(|e| format!("scan {}: {e}", r.path))?;
+        out.push(RootRefreshResult {
+            root_id: res.root_id,
+            path: r.path.clone(),
+            added: res.added.len() as u32,
+            skipped_duplicates: res.skipped_duplicates,
+            missing: false,
+        });
+    }
+    Ok(RefreshResult { per_root: out })
+}
+
+#[tauri::command]
+pub fn remove_scan_root(id: String) -> Result<(), String> {
+    let mut f = scan_roots_state::load().map_err(|e| format!("load: {e}"))?;
+    let before = f.roots.len();
+    f.roots.retain(|r| r.id != id);
+    if f.roots.len() == before {
+        return Err(format!("not found: {}", id));
+    }
+    scan_roots_state::save(&f).map_err(|e| format!("save: {e}"))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -468,6 +547,39 @@ mod tests {
             assert_eq!(roots2.roots.len(), 1);
             assert_eq!(roots2.roots[0].id, id1);
             assert!(roots2.roots[0].last_scanned_at_ms >= ts1);
+        });
+    }
+
+    #[test]
+    fn refresh_all_handles_missing_root() {
+        with_tmp_local_appdata(|| {
+            super::_wipe_for_tests();
+            // Manually inject a missing root.
+            let mut roots = crate::scan_roots_state::load().unwrap();
+            roots.roots.push(crate::scan_roots_state::ScanRoot {
+                id: "ghost".to_string(),
+                path: "Z:\\nope\\plan9".to_string(),
+                last_scanned_at_ms: 1,
+            });
+            crate::scan_roots_state::save(&roots).unwrap();
+            let r = super::refresh_all_scan_roots().expect("ok");
+            assert_eq!(r.per_root.len(), 1);
+            assert!(r.per_root[0].missing);
+        });
+    }
+
+    #[test]
+    fn remove_scan_root_drops_root_but_keeps_entries() {
+        with_tmp_local_appdata(|| {
+            super::_wipe_for_tests();
+            let tmp = tempdir().unwrap();
+            std::fs::create_dir_all(tmp.path().join("a/.git")).unwrap();
+            let res = super::scan_for_repos(tmp.path().to_string_lossy().to_string()).expect("ok");
+            super::remove_scan_root(res.root_id).expect("ok");
+            let roots = crate::scan_roots_state::load().unwrap();
+            assert!(roots.roots.is_empty());
+            let entries = repos_state::load().unwrap();
+            assert_eq!(entries.entries.len(), 1, "scan-sourced entries stay");
         });
     }
 }

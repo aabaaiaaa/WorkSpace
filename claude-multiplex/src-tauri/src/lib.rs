@@ -54,6 +54,9 @@ pub fn run() {
                     crate::repos::remove_repo,
                     crate::repos::list_subdirs,
                     crate::repos::scan_for_repos,
+                    crate::repos::list_scan_roots,
+                    crate::repos::refresh_all_scan_roots,
+                    crate::repos::remove_scan_root,
                 ]
             }
             #[cfg(not(feature = "test-utils"))]
@@ -80,6 +83,9 @@ pub fn run() {
                     crate::repos::remove_repo,
                     crate::repos::list_subdirs,
                     crate::repos::scan_for_repos,
+                    crate::repos::list_scan_roots,
+                    crate::repos::refresh_all_scan_roots,
+                    crate::repos::remove_scan_root,
                 ]
             }
         })
