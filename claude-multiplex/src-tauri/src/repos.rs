@@ -353,6 +353,16 @@ pub fn remove_scan_root(id: String) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+pub fn get_panel_state() -> Result<crate::panel_state::PanelState, String> {
+    crate::panel_state::load().map_err(|e| format!("load: {e}"))
+}
+
+#[tauri::command]
+pub fn save_panel_state(state: crate::panel_state::PanelState) -> Result<(), String> {
+    crate::panel_state::save(&state).map_err(|e| format!("save: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

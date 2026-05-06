@@ -57,6 +57,8 @@ pub fn run() {
                     crate::repos::list_scan_roots,
                     crate::repos::refresh_all_scan_roots,
                     crate::repos::remove_scan_root,
+                    crate::repos::get_panel_state,
+                    crate::repos::save_panel_state,
                 ]
             }
             #[cfg(not(feature = "test-utils"))]
@@ -86,6 +88,8 @@ pub fn run() {
                     crate::repos::list_scan_roots,
                     crate::repos::refresh_all_scan_roots,
                     crate::repos::remove_scan_root,
+                    crate::repos::get_panel_state,
+                    crate::repos::save_panel_state,
                 ]
             }
         })
