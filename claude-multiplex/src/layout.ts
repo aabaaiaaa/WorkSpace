@@ -255,25 +255,33 @@ async function handleEmptySlotClick(slotIdx: number): Promise<void> {
 
 // Stubs for downstream tasks.
 export function onSessionAdded(sessionId: string): void {
+  let assignmentsChanged = false;
   if (state.mode !== "auto") {
     // Fixed mode: auto-fill the first empty slot if any.
     const idx = state.assignments.findIndex(s => s === null);
     if (idx >= 0) {
       state.assignments[idx] = sessionId;
+      assignmentsChanged = true;
     }
   }
   rerender();
-  persistLayout();
+  // C4: Auto mode doesn't track assignments, so persist is wasted IPC + disk write.
+  if (assignmentsChanged) persistLayout();
 }
 
 export function onSessionRemoved(sessionId: string): void {
+  let assignmentsChanged = false;
   if (state.mode !== "auto") {
     const idx = state.assignments.indexOf(sessionId);
-    if (idx >= 0) state.assignments[idx] = null;
+    if (idx >= 0) {
+      state.assignments[idx] = null;
+      assignmentsChanged = true;
+    }
   }
   if (focusedSessionId === sessionId) focusedSessionId = null;
   rerender();
-  persistLayout();
+  // C4: skip persist in Auto mode (assignments unused there).
+  if (assignmentsChanged) persistLayout();
 }
 
 export function onSessionStateChanged(_sessionId: string): void {
