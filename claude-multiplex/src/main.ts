@@ -39,18 +39,6 @@ async function refreshHooksHealth(): Promise<void> {
   }
 }
 
-// Devtools helpers exposed on window so users can install/uninstall hooks and
-// see the [hooks: ...] label update immediately.
-(window as unknown as Record<string, unknown>).refreshHooksHealth = refreshHooksHealth;
-(window as unknown as Record<string, unknown>).installHooks = async () => {
-  await invoke("install_hooks");
-  await refreshHooksHealth();
-};
-(window as unknown as Record<string, unknown>).uninstallHooks = async () => {
-  await invoke("uninstall_hooks");
-  await refreshHooksHealth();
-};
-
 window.addEventListener("DOMContentLoaded", async () => {
   const panes = document.getElementById("panes");
   if (!panes) throw new Error("missing #panes");
