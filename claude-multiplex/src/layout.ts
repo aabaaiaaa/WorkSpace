@@ -18,13 +18,17 @@ function isValidLayoutMode(value: unknown): value is LayoutMode {
 export interface LayoutState {
   mode: LayoutMode;
   assignments: (string | null)[];
+  currentPage: number;
 }
 
-let state: LayoutState = { mode: "auto", assignments: [] };
+let state: LayoutState = { mode: "auto", assignments: [], currentPage: 0 };
 let focusedSessionId: string | null = null;
 let panesContainer: HTMLElement | null = null;
 let saveTimer: number | null = null;
 let hydrating = true;
+
+// Plan 8: Auto-mode per-page cap, refreshed from settings on hydrate and on cmx:settings-changed.
+let autoGridCap: number = 9;  // 3x3 default
 
 /**
  * Load layout state from disk, validate against existing sessions,
@@ -32,12 +36,20 @@ let hydrating = true;
  */
 export async function hydrateLayoutState(container: HTMLElement): Promise<void> {
   panesContainer = container;
+  // Plan 8: load Auto grid cap from settings
+  try {
+    const settings = await invoke<{ default_auto_grid: string }>("get_settings");
+    autoGridCap = parseAutoGrid(settings.default_auto_grid);
+  } catch (e) {
+    console.warn("get_settings (for auto grid cap) failed; using 3x3:", e);
+    autoGridCap = 9;
+  }
   try {
     const loaded = await invoke<LayoutState>("get_layout_state");
     state = loaded;
   } catch (e) {
     console.warn("get_layout_state failed; using default:", e);
-    state = { mode: "auto", assignments: [] };
+    state = { mode: "auto", assignments: [], currentPage: 0 };
   }
   // C6: defend against future-version JSON downgrades — if mode isn't in the
   // allowed set (e.g. saved as fixed_4x4 by a future plan), reset to auto.
@@ -47,12 +59,19 @@ export async function hydrateLayoutState(container: HTMLElement): Promise<void> 
   }
   // Validate assignments — drop any that reference unknown sessions.
   state.assignments = state.assignments.map(id => (id && findSession(id) ? id : null));
+  // Clamp currentPage to valid range.
+  if (state.currentPage < 0) state.currentPage = 0;
+  if (state.currentPage >= pageCount()) state.currentPage = pageCount() - 1;
   rerender();
   hydrating = false;
 }
 
 export function currentMode(): LayoutMode {
   return state.mode;
+}
+
+export function currentAssignments(): (string | null)[] {
+  return state.assignments;
 }
 
 export function setLayoutMode(mode: LayoutMode): void {
@@ -100,6 +119,45 @@ function gridClassForMode(mode: LayoutMode): string {
     default: return "grid-1x1";
   }
 }
+
+function autoSlotsPerPageCap(): number {
+  return autoGridCap;
+}
+
+function slotsPerPage(): number {
+  if (state.mode === "auto") return autoSlotsPerPageCap();
+  if (state.mode === "fixed_1x2") return 2;
+  if (state.mode === "fixed_2x2") return 4;
+  return 9; // fixed_3x3
+}
+
+function pageCount(): number {
+  return Math.max(1, Math.ceil(state.assignments.length / slotsPerPage()));
+}
+
+function pageOfSlot(slotIdx: number): number {
+  return Math.floor(slotIdx / slotsPerPage());
+}
+
+function slotsOnPage(page: number): (string | null)[] {
+  const sp = slotsPerPage();
+  const start = page * sp;
+  const slice = state.assignments.slice(start, start + sp);
+  // Pad to slotsPerPage with nulls so reconcileSlots in Fixed mode renders empty slots.
+  while (slice.length < sp) slice.push(null);
+  return slice;
+}
+
+function parseAutoGrid(value: string): number {
+  if (value === "1x2") return 2;
+  if (value === "2x2") return 4;
+  return 9; // "3x3" or unknown → default
+}
+
+// pageOfSlot and slotsOnPage are referenced by helpers in T7+; suppress
+// unused-locals errors until those tasks land.
+void pageOfSlot;
+void slotsOnPage;
 
 // Auto / Fixed renderers — implemented in T15 / T16.
 function rerender(): void {
@@ -391,4 +449,25 @@ export function unassignedSessions(): SlotCandidate[] {
       name: s.name,
       state: s.lastState,
     }));
+}
+
+// Plan 8: react to settings changes (auto grid cap re-page).
+window.addEventListener("cmx:settings-changed", () => {
+  invoke<{ default_auto_grid: string }>("get_settings")
+    .then(s => {
+      const newCap = parseAutoGrid(s.default_auto_grid);
+      if (newCap !== autoGridCap) {
+        autoGridCap = newCap;
+        // Re-page: clamp currentPage to new pageCount.
+        if (state.currentPage >= pageCount()) state.currentPage = pageCount() - 1;
+        if (state.currentPage < 0) state.currentPage = 0;
+        rerender();
+        flashPageIndicator();
+      }
+    })
+    .catch(e => console.warn("settings-changed handler failed:", e));
+});
+
+function flashPageIndicator(): void {
+  // Implemented in Task 11
 }
