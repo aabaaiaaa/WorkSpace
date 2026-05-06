@@ -7,6 +7,7 @@ interface Settings {
   default_model: string;
   default_args: string[];
   default_cwd: string | null;
+  default_auto_grid: string;
 }
 
 export async function openSettingsModal(): Promise<void> {
@@ -15,7 +16,7 @@ export async function openSettingsModal(): Promise<void> {
     settings = await invoke<Settings>("get_settings");
   } catch (e) {
     console.warn("get_settings failed:", e);
-    settings = { default_cmd: "claude", default_model: "", default_args: [], default_cwd: null };
+    settings = { default_cmd: "claude", default_model: "", default_args: [], default_cwd: null, default_auto_grid: "3x3" };
   }
 
   const modal = buildModal(settings);
@@ -81,16 +82,19 @@ export async function openSettingsModal(): Promise<void> {
       const cmdInput = modal.querySelector("[data-field='cmd']") as HTMLInputElement;
       const modelInput = modal.querySelector("[data-field='model']") as HTMLInputElement;
       const argsInput = modal.querySelector("[data-field='args']") as HTMLInputElement;
+      const autoGridSelect = modal.querySelector("[data-field='auto-grid']") as HTMLSelectElement;
 
       const updated: Settings = {
         default_cmd: cmdInput.value.trim() || "claude",
         default_model: modelInput.value.trim(),
         default_args: parseWhitespaceArgs(argsInput.value),
         default_cwd: cwdInput.value.trim() || null,
+        default_auto_grid: autoGridSelect.value || "3x3",
       };
 
       try {
         await invoke("save_settings", { settings: updated });
+        window.dispatchEvent(new CustomEvent("cmx:settings-changed"));
         close();
       } catch (e) {
         console.warn("save_settings failed:", e);
@@ -144,6 +148,15 @@ function buildModal(settings: Settings): HTMLDivElement {
         <button class="browse">Browse…</button>
       </div>
       <div class="helper">Pre-fills the New Session modal's cwd field.</div>
+    </div>
+    <div class="field">
+      <label>Default Auto grid (max per page)</label>
+      <select data-field="auto-grid" class="select">
+        <option value="1x2"${settings.default_auto_grid === "1x2" ? " selected" : ""}>1×2 (2 panes/page)</option>
+        <option value="2x2"${settings.default_auto_grid === "2x2" ? " selected" : ""}>2×2 (4 panes/page)</option>
+        <option value="3x3"${settings.default_auto_grid === "3x3" || !["1x2","2x2","3x3"].includes(settings.default_auto_grid) ? " selected" : ""}>3×3 (9 panes/page)</option>
+      </select>
+      <div class="helper">Auto mode caps each page at this size; further sessions paginate.</div>
     </div>
     <div class="section-divider"></div>
     <div class="section-title">Hooks</div>
