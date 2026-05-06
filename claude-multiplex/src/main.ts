@@ -14,6 +14,7 @@ import { openSettingsModal } from "./modals/settings";
 import * as layout from "./layout";
 import type { LayoutMode } from "./layout";
 import * as reposPanel from "./panels/repos";
+import { hydrateResizeHandles } from "./panels/resize_handles";
 
 let unlistenAdded: UnlistenFn | null = null;
 let unlistenRemoved: UnlistenFn | null = null;
@@ -111,6 +112,8 @@ window.addEventListener("DOMContentLoaded", async () => {
       },
     );
   }
+
+  await hydrateResizeHandles();
 
   // Plan 6: hydrate layout state and reconcile panes.
   await layout.hydrateLayoutState(panes);
