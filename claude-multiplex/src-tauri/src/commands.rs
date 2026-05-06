@@ -766,6 +766,19 @@ pub fn save_layout_state(layout: crate::layout_state::LayoutState) -> Result<(),
     crate::layout_state::save(&layout).map_err(|e| format!("save: {e}"))
 }
 
+/// Test-only: kill all live PTYs, clear in-memory session state. Disk JSON
+/// files in `%LOCALAPPDATA%/ClaudeMultiplex/sessions/` are intentionally NOT
+/// touched — the next `hydrateFromBackend` reads them and treats sessions as
+/// Resumable, simulating cold-start without restarting the binary.
+///
+/// Gated behind `test-utils` Cargo feature — release builds without that
+/// feature won't compile this code.
+#[cfg(feature = "test-utils")]
+#[tauri::command]
+pub fn reset_session_state_for_test(state: tauri::State<'_, Arc<Store>>) -> Result<(), String> {
+    state.kill_all_ptys_and_clear().map_err(|e| format!("reset: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

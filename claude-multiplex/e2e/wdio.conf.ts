@@ -98,7 +98,7 @@ export const config: WebdriverIO.Config = {
     };
 
     try {
-      execSync("npm run tauri build -- --debug --no-bundle", {
+      execSync("npm run tauri build -- --debug --no-bundle --features test-utils", {
         cwd: claudeMultiplexDir,
         stdio: "inherit",
         shell: os.platform() === "win32" ? "cmd.exe" : "/bin/sh",

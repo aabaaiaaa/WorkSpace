@@ -24,24 +24,51 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::new(Store::new()))
-        .invoke_handler(tauri::generate_handler![
-            commands::spawn_pty,
-            commands::pty_write,
-            commands::pty_resize,
-            commands::close_session,
-            commands::install_hooks,
-            commands::uninstall_hooks,
-            commands::hooks_health,
-            commands::mark_interrupt,
-            commands::list_sessions,
-            commands::mark_session_ready,
-            commands::get_scrollback,
-            commands::resume_session,
-            commands::get_settings,
-            commands::save_settings,
-            commands::get_layout_state,
-            commands::save_layout_state,
-        ])
+        .invoke_handler({
+            #[cfg(feature = "test-utils")]
+            {
+                tauri::generate_handler![
+                    commands::spawn_pty,
+                    commands::pty_write,
+                    commands::pty_resize,
+                    commands::close_session,
+                    commands::install_hooks,
+                    commands::uninstall_hooks,
+                    commands::hooks_health,
+                    commands::mark_interrupt,
+                    commands::list_sessions,
+                    commands::mark_session_ready,
+                    commands::get_scrollback,
+                    commands::resume_session,
+                    commands::get_settings,
+                    commands::save_settings,
+                    commands::get_layout_state,
+                    commands::save_layout_state,
+                    commands::reset_session_state_for_test,
+                ]
+            }
+            #[cfg(not(feature = "test-utils"))]
+            {
+                tauri::generate_handler![
+                    commands::spawn_pty,
+                    commands::pty_write,
+                    commands::pty_resize,
+                    commands::close_session,
+                    commands::install_hooks,
+                    commands::uninstall_hooks,
+                    commands::hooks_health,
+                    commands::mark_interrupt,
+                    commands::list_sessions,
+                    commands::mark_session_ready,
+                    commands::get_scrollback,
+                    commands::resume_session,
+                    commands::get_settings,
+                    commands::save_settings,
+                    commands::get_layout_state,
+                    commands::save_layout_state,
+                ]
+            }
+        })
         .setup(|app| {
             // Initialize tracing first so subsequent setup work logs through it.
             let guard = match crate::tracing_init::init() {

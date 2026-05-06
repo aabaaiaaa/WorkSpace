@@ -67,6 +67,20 @@ impl Store {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// Test-only: terminate all PTY child processes and clear in-memory state.
+    /// Disk JSON files are NOT touched (intentional — caller wants hydrate to
+    /// see the persisted sessions on next refresh, simulating cold-start).
+    #[cfg(feature = "test-utils")]
+    pub fn kill_all_ptys_and_clear(&self) -> anyhow::Result<()> {
+        let mut sessions = self.sessions.lock().map_err(|e| anyhow::anyhow!("sessions lock poisoned: {e}"))?;
+        for (_id, record) in sessions.drain() {
+            if let Some(live) = record.live {
+                let _ = live.job.terminate();
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
