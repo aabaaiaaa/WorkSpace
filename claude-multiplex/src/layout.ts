@@ -9,6 +9,12 @@ void (null as unknown as SessionEntry);
 
 export type LayoutMode = "auto" | "fixed_1x2" | "fixed_2x2" | "fixed_3x3";
 
+const VALID_LAYOUT_MODES: readonly LayoutMode[] = ["auto", "fixed_1x2", "fixed_2x2", "fixed_3x3"] as const;
+
+function isValidLayoutMode(value: unknown): value is LayoutMode {
+  return typeof value === "string" && (VALID_LAYOUT_MODES as readonly string[]).includes(value);
+}
+
 export interface LayoutState {
   mode: LayoutMode;
   assignments: (string | null)[];
@@ -32,6 +38,12 @@ export async function hydrateLayoutState(container: HTMLElement): Promise<void> 
   } catch (e) {
     console.warn("get_layout_state failed; using default:", e);
     state = { mode: "auto", assignments: [] };
+  }
+  // C6: defend against future-version JSON downgrades — if mode isn't in the
+  // allowed set (e.g. saved as fixed_4x4 by a future plan), reset to auto.
+  if (!isValidLayoutMode(state.mode)) {
+    console.warn("layout.json mode invalid; resetting to auto:", state.mode);
+    state.mode = "auto";
   }
   // Validate assignments — drop any that reference unknown sessions.
   state.assignments = state.assignments.map(id => (id && findSession(id) ? id : null));
