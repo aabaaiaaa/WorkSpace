@@ -827,6 +827,7 @@ mod tests {
                 default_model: String::new(),
                 default_args: Vec::new(),
                 default_cwd: None,
+                default_auto_grid: "3x3".to_string(),
             };
             crate::settings::save(&s).expect("save settings");
             assert_eq!(resolve_cmd(""), "fake-claude.exe");

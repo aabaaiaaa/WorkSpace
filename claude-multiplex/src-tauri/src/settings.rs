@@ -20,9 +20,12 @@ pub struct Settings {
     pub default_args: Vec<String>,
     #[serde(default)]
     pub default_cwd: Option<String>,
+    #[serde(default = "default_auto_grid_value")]
+    pub default_auto_grid: String,
 }
 
 fn default_cmd_value() -> String { "claude".to_string() }
+fn default_auto_grid_value() -> String { "3x3".to_string() }
 
 impl Default for Settings {
     fn default() -> Self {
@@ -31,6 +34,7 @@ impl Default for Settings {
             default_model: String::new(),
             default_args: Vec::new(),
             default_cwd: None,
+            default_auto_grid: default_auto_grid_value(),
         }
     }
 }
@@ -75,6 +79,7 @@ mod tests {
             let s = load().expect("load");
             assert_eq!(s, Settings::default());
             assert_eq!(s.default_cmd, "claude");
+            assert_eq!(s.default_auto_grid, "3x3");
         });
     }
 
@@ -86,6 +91,7 @@ mod tests {
                 default_model: "opus".to_string(),
                 default_args: vec!["--no-color".to_string()],
                 default_cwd: Some("C:\\test".to_string()),
+                default_auto_grid: "2x2".to_string(),
             };
             save(&s).expect("save");
             let loaded = load().expect("load");
