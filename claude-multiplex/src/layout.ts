@@ -377,6 +377,28 @@ export function onSessionAdded(sessionId: string): void {
   persistLayout();
 }
 
+export function removeSessionFromGrid(sessionId: string): void {
+  const idx = state.assignments.indexOf(sessionId);
+  if (idx < 0) return;
+  state.assignments[idx] = null;
+  if (state.mode === "auto") {
+    compactAuto();
+  }
+  collapseEmptyPages();
+  // Detach the pane from DOM (it's no longer assigned to a slot). Keep entry.paneEl
+  // referenced so the xterm survives — we'll re-attach on next assignment.
+  const entry = findSession(sessionId);
+  if (entry?.paneEl?.parentNode) entry.paneEl.parentNode.removeChild(entry.paneEl);
+  if (focusedSessionId === sessionId) focusedSessionId = null;
+  if (state.currentPage >= pageCount()) {
+    state.currentPage = pageCount() - 1;
+    flashPageIndicator();
+  }
+  rerender();
+  refreshSidebarHiddenState();
+  persistLayout();
+}
+
 export function onSessionRemoved(sessionId: string): void {
   const idx = state.assignments.indexOf(sessionId);
   if (idx < 0) {
@@ -527,11 +549,26 @@ function attachRemoveButton(_pane: HTMLElement, _sessionId: string): void {
 }
 
 function compactAuto(): void {
-  // Implemented in Task 10
+  state.assignments = state.assignments.filter(s => s !== null);
 }
 
 function collapseEmptyPages(): void {
-  // Implemented in Task 10
+  const sp = slotsPerPage();
+  if (state.assignments.length === 0) return;
+  const totalPages = Math.ceil(state.assignments.length / sp);
+  const result: (string | null)[] = [];
+  for (let p = 0; p < totalPages; p++) {
+    const slots = state.assignments.slice(p * sp, (p + 1) * sp);
+    if (slots.some(s => s !== null)) {
+      result.push(...slots);
+    }
+    // else: page is fully empty, drop it
+  }
+  // Trim trailing nulls from the final page so we don't keep zombie empty pages.
+  while (result.length > 0 && result[result.length - 1] === null) {
+    result.pop();
+  }
+  state.assignments = result;
 }
 
 function refreshSidebarHiddenState(): void {
