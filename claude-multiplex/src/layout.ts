@@ -168,10 +168,6 @@ function rerender(): void {
   }
 }
 
-function visibleSessionsAuto(): SessionEntry[] {
-  return getAllSessions(); // sorted by lastEventAtMs desc
-}
-
 function gridClassForCount(n: number): string {
   if (n <= 1) return "grid-1x1";
   if (n === 2) return "grid-1x2";
@@ -209,13 +205,16 @@ function autoGridClassForPage(page: number): string {
   const natural = gridClassForCount(sessionsHere);
   return capGridClass(natural, cap);
 }
-void autoGridClassForPage;
 
 function renderAuto(): void {
   if (!panesContainer) return;
-  const visible = visibleSessionsAuto();
-  panesContainer.className = `panes ${gridClassForCount(visible.length)}`;
-  reconcilePanes(visible.map(s => s.sessionId));
+  const cls = autoGridClassForPage(state.currentPage);
+  panesContainer.className = `panes ${cls}`;
+  // Auto mode is dense (no nulls in valid state) but slotsOnPage pads to slotsPerPage —
+  // filter to non-null sessionIds only for reconcilePanes (which doesn't render empty slots in Auto).
+  const ids = slotsOnPage(state.currentPage).filter((s): s is string => s !== null);
+  reconcilePanes(ids);
+  renderPageNav();
 }
 
 function reconcilePanes(orderedSessionIds: string[]): void {
@@ -233,6 +232,7 @@ function reconcilePanes(orderedSessionIds: string[]): void {
     }
     pane.style.display = ""; // Plan 6: layout owns visibility (clears Plan 5's display:none)
     panesContainer.appendChild(pane);
+    attachRemoveButton(pane, sessionId);
     if (entry.termHandle) attachLiveClickHandler(pane, entry.sessionId);
     if (entry.termHandle) entry.termHandle.fit.fit();
   }
@@ -282,23 +282,24 @@ function escapeHtml(s: string): string {
 
 function renderFixed(): void {
   if (!panesContainer) return;
-  const slotCount = slotsForMode(state.mode);
-  while (state.assignments.length < slotCount) state.assignments.push(null);
-  state.assignments.length = slotCount;
   panesContainer.className = `panes ${gridClassForMode(state.mode)}`;
-  reconcileSlots();
+  const slots = slotsOnPage(state.currentPage);
+  const baseOffset = state.currentPage * slotsPerPage();
+  reconcileSlots(slots, baseOffset);
+  renderPageNav();
 }
 
-function reconcileSlots(): void {
+function reconcileSlots(slots: (string | null)[], baseOffset: number): void {
   if (!panesContainer) return;
   panesContainer.innerHTML = "";
-  state.assignments.forEach((sessionId, idx) => {
+  slots.forEach((sessionId, localIdx) => {
+    const globalIdx = baseOffset + localIdx;
     if (sessionId) {
       const entry = findSession(sessionId);
       if (!entry) {
         // Stale assignment — clear and render an empty slot.
-        state.assignments[idx] = null;
-        panesContainer!.appendChild(buildEmptySlot(idx));
+        state.assignments[globalIdx] = null;
+        panesContainer!.appendChild(buildEmptySlot(globalIdx));
         persistLayout();
         return;
       }
@@ -309,10 +310,11 @@ function reconcileSlots(): void {
       }
       pane.style.display = ""; // Plan 6: layout owns visibility (clears Plan 5's display:none)
       panesContainer!.appendChild(pane);
+      attachRemoveButton(pane, sessionId);
       if (entry.termHandle) attachLiveClickHandler(pane, entry.sessionId);
       if (entry.termHandle) entry.termHandle.fit.fit();
     } else {
-      panesContainer!.appendChild(buildEmptySlot(idx));
+      panesContainer!.appendChild(buildEmptySlot(globalIdx));
     }
   });
   applyFocusBorder();
@@ -499,4 +501,12 @@ window.addEventListener("cmx:settings-changed", () => {
 
 function flashPageIndicator(): void {
   // Implemented in Task 11
+}
+
+function renderPageNav(): void {
+  // Implemented in Task 12
+}
+
+function attachRemoveButton(_pane: HTMLElement, _sessionId: string): void {
+  // Implemented in Task 13
 }
