@@ -766,17 +766,52 @@ pub fn save_layout_state(layout: crate::layout_state::LayoutState) -> Result<(),
     crate::layout_state::save(&layout).map_err(|e| format!("save: {e}"))
 }
 
-/// Test-only: kill all live PTYs, clear in-memory session state. Disk JSON
-/// files in `%LOCALAPPDATA%/ClaudeMultiplex/sessions/` are intentionally NOT
-/// touched — the next `hydrateFromBackend` reads them and treats sessions as
-/// Resumable, simulating cold-start without restarting the binary.
+/// Test-only: kill all live PTYs, clear in-memory session state, then re-hydrate
+/// from disk so persisted sessions reappear as Resumable rows. Mimics what
+/// happens at app cold-start (lib.rs setup) — the next refresh's `list_sessions`
+/// returns the persisted sessions in `Resumable` state.
 ///
 /// Gated behind `test-utils` Cargo feature — release builds without that
 /// feature won't compile this code.
 #[cfg(feature = "test-utils")]
 #[tauri::command]
-pub fn reset_session_state_for_test(state: tauri::State<'_, Arc<Store>>) -> Result<(), String> {
-    state.kill_all_ptys_and_clear().map_err(|e| format!("reset: {e}"))
+pub fn reset_session_state_for_test(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<Store>>,
+) -> Result<(), String> {
+    state.kill_all_ptys_and_clear().map_err(|e| format!("reset: {e}"))?;
+    // Settle: dispatch threads watching the killed PTYs may still emit a final
+    // SessionEnd / ChildExitNonZero. We drained the sessions map, so they'll
+    // find no record and no-op — but we want to win the race against any
+    // delayed event, so a brief sleep before re-hydrate is belt-and-braces.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    // Re-hydrate from disk into in-memory store + emit session:added so the
+    // sidebar repopulates without needing a WebView refresh + cold-start path.
+    let records = crate::persistence::load_all().map_err(|e| format!("load_all: {e}"))?;
+    let mut sessions = state.sessions.lock().map_err(|e| format!("sessions lock: {e}"))?;
+    for p in records {
+        let info = SessionInfo {
+            session_id: p.session_id.clone(),
+            name: p.name.clone(),
+            state: state_store::State::Resumable,
+            claude_session_id: p.claude_session_id.clone(),
+            last_event_at_ms: p.last_event_at_ms,
+        };
+        let record = SessionRecord {
+            state: state_store::State::Resumable,
+            last_event_at_ms: p.last_event_at_ms,
+            claude_session_id: p.claude_session_id,
+            name: p.name,
+            cwd: p.cwd,
+            cmd: p.cmd,
+            args: p.args,
+            env: p.env,
+            live: None,
+        };
+        sessions.insert(p.session_id.clone(), record);
+        let _ = app.emit("session:added", &info);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
