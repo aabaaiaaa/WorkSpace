@@ -75,7 +75,7 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   // Global session:added / session:removed listeners.
   unlistenAdded = await listen<SessionAddedPayload>("session:added", e => {
-    addSession(e.payload, panes);
+    addSession(e.payload);
   });
 
   unlistenRemoved = await listen<{ session_id: string }>("session:removed", e => {
@@ -84,7 +84,7 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   // Hydrate from backend (after WebView reloads, the Rust process still has the
   // Store; rebuild SessionEntry + xterm for each).
-  await hydrateFromBackend(panes);
+  await hydrateFromBackend();
   hydrateSidebar();
 
   // Plan 6: hydrate layout state and reconcile panes.
@@ -94,7 +94,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   // creates the xterm/pane/listeners and invokes the backend resume_session.
   window.addEventListener("cmx:resume-row-clicked", (e: Event) => {
     const detail = (e as CustomEvent<{ sessionId: string }>).detail;
-    mountAndResumeSession(detail.sessionId, panes).catch(err =>
+    mountAndResumeSession(detail.sessionId).catch(err =>
       console.warn("mountAndResumeSession failed:", err)
     );
   });

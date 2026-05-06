@@ -151,8 +151,8 @@ function createResumablePanePlaceholder(entry: SessionEntry): HTMLDivElement {
     </div>
   `;
   pane.addEventListener("click", () => {
-    if (pane.classList.contains("resumable") && panesContainer) {
-      mountAndResumeSession(entry.sessionId, panesContainer).catch(err =>
+    if (pane.classList.contains("resumable")) {
+      mountAndResumeSession(entry.sessionId).catch(err =>
         console.warn("mountAndResumeSession failed:", err),
       );
     }
@@ -292,7 +292,7 @@ export function handleSidebarClick(sessionId: string): void {
     // Pane already in the layout — just focus it.
     if (pane.classList.contains("resumable")) {
       // Resumable pane — clicking it (or the row) should resume.
-      mountAndResumeSession(sessionId, panesContainer).catch(err =>
+      mountAndResumeSession(sessionId).catch(err =>
         console.warn("mountAndResumeSession failed:", err),
       );
     } else {

@@ -49,10 +49,7 @@ export function getActiveSessionId(): string | null {
   return activeSessionId;
 }
 
-export async function addSession(
-  payload: SessionAddedPayload,
-  _panesContainer: HTMLElement,
-): Promise<void> {
+export async function addSession(payload: SessionAddedPayload): Promise<void> {
   if (sessions.has(payload.session_id)) return;
 
   if (payload.state === "resumable") {
@@ -76,8 +73,6 @@ export async function addSession(
   }
 
   await mountLiveSession(payload);
-  // _panesContainer is no longer needed at this layer (Plan 6 — layout owns
-  // pane placement); kept for callers that still pass it through.
 }
 
 async function mountLiveSession(
@@ -242,10 +237,7 @@ async function mountLiveSession(
   setActiveSession(payload.session_id);
 }
 
-export async function mountAndResumeSession(
-  sessionId: string,
-  _panesContainer: HTMLElement,
-): Promise<void> {
+export async function mountAndResumeSession(sessionId: string): Promise<void> {
   const entry = sessions.get(sessionId);
   if (!entry) return;
   // If the entry already has a live xterm mounted, just focus it instead.
@@ -412,7 +404,7 @@ export function removeSession(sessionId: string): void {
   }
 }
 
-export async function hydrateFromBackend(panesContainer: HTMLElement): Promise<void> {
+export async function hydrateFromBackend(): Promise<void> {
   // On app load (or WebView reload), pull the current session list from the
   // backend (Tauri Rust process keeps the Store alive across reloads, and
   // also seeds the store with Resumable records from disk on cold start)
@@ -421,7 +413,7 @@ export async function hydrateFromBackend(panesContainer: HTMLElement): Promise<v
   // body-clicks to resume.
   const infos: SessionAddedPayload[] = await invoke("list_sessions");
   for (const info of infos) {
-    await addSession(info, panesContainer);
+    await addSession(info);
   }
   // Plan 5: do NOT auto-activate any row on hydrate. main.ts calls
   // setActiveSession(null) after this returns. The user must explicitly
