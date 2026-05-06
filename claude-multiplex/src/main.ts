@@ -93,8 +93,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   setActiveSession(null);
 
   // Top-bar wiring.
-  const newSessionBtn = document.getElementById("new-session") as HTMLButtonElement;
-  newSessionBtn.addEventListener("click", () => {
+  const sessionsNewBtn = document.getElementById("sessions-new-session") as HTMLButtonElement;
+  sessionsNewBtn.addEventListener("click", () => {
     openNewSessionModal().catch(e => console.warn("openNewSessionModal failed:", e));
   });
 
