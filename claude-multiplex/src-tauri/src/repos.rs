@@ -54,7 +54,7 @@ fn is_pruned(entry: &DirEntry) -> bool {
     PRUNED_DIRS.iter().any(|p| *p == name)
 }
 
-use crate::repos_state::{self, RepoEntry, RepoKind, RepoSource, ReposFile};
+use crate::repos_state::{self, RepoEntry, RepoKind, RepoSource};
 use serde::Serialize;
 
 /// Wire-shape for `list_repos`: same as `RepoEntry` plus a runtime `exists` bit.
@@ -151,6 +151,41 @@ pub fn remove_repo(id: String) -> Result<(), String> {
     }
     repos_state::save(&f).map_err(|e| format!("save: {e}"))?;
     Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DirEntryView {
+    pub name: String,
+    pub path: String,
+}
+
+#[tauri::command]
+pub fn list_subdirs(path: String) -> Result<Vec<DirEntryView>, String> {
+    let p = Path::new(&path);
+    if !p.is_dir() {
+        return Err(format!("not a directory: {}", path));
+    }
+    let mut out = Vec::new();
+    let read = std::fs::read_dir(p).map_err(|e| format!("read_dir: {e}"))?;
+    for entry in read.flatten() {
+        let ft = match entry.file_type() {
+            Ok(t) => t,
+            Err(_) => continue,
+        };
+        if !ft.is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        out.push(DirEntryView {
+            name,
+            path: entry.path().to_string_lossy().to_string(),
+        });
+    }
+    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -269,5 +304,32 @@ mod tests {
             let f = repos_state::load().unwrap();
             assert!(f.entries.is_empty());
         });
+    }
+
+    #[test]
+    fn list_subdirs_returns_sorted_directories_only() {
+        let tmp = tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("zebra")).unwrap();
+        std::fs::create_dir(tmp.path().join("alpha")).unwrap();
+        std::fs::write(tmp.path().join("file.txt"), b"x").unwrap();
+        let v = super::list_subdirs(tmp.path().to_string_lossy().to_string()).expect("ok");
+        let names: Vec<_> = v.iter().map(|e| e.name.clone()).collect();
+        assert_eq!(names, vec!["alpha".to_string(), "zebra".to_string()]);
+    }
+
+    #[test]
+    fn list_subdirs_hides_dotfiles() {
+        let tmp = tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join(".hidden")).unwrap();
+        std::fs::create_dir(tmp.path().join("visible")).unwrap();
+        let v = super::list_subdirs(tmp.path().to_string_lossy().to_string()).expect("ok");
+        let names: Vec<_> = v.iter().map(|e| e.name.clone()).collect();
+        assert_eq!(names, vec!["visible".to_string()]);
+    }
+
+    #[test]
+    fn list_subdirs_errors_on_missing() {
+        let err = super::list_subdirs("Z:\\nope\\plan9".to_string()).unwrap_err();
+        assert!(err.contains("not a directory"), "got: {}", err);
     }
 }
