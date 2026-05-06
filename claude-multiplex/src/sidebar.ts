@@ -29,7 +29,8 @@ function buildRow(session: SessionEntry): HTMLElement {
         new CustomEvent("cmx:resume-row-clicked", { detail: { sessionId: session.sessionId } })
       );
     } else {
-      layout.handleSidebarClick(session.sessionId);
+      // Plan 8: uniform path — show on grid (handles already-on-grid + hidden + auto-jump).
+      layout.showSessionInGrid(session.sessionId);
     }
   });
   row.addEventListener("mouseenter", () => {
