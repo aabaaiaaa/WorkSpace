@@ -67,18 +67,7 @@ pub fn save(settings: &Settings) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tempfile::TempDir;
-
-    fn with_tmp_local_appdata<F: FnOnce()>(f: F) {
-        let dir = TempDir::new().expect("tempdir");
-        let prev = std::env::var("LOCALAPPDATA").ok();
-        std::env::set_var("LOCALAPPDATA", dir.path());
-        f();
-        match prev {
-            Some(v) => std::env::set_var("LOCALAPPDATA", v),
-            None => std::env::remove_var("LOCALAPPDATA"),
-        }
-    }
+    use crate::test_utils::with_tmp_local_appdata;
 
     #[test]
     fn default_when_missing() {

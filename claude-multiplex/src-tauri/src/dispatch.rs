@@ -76,16 +76,7 @@ mod tests {
     use std::sync::atomic::AtomicBool;
     use std::sync::Mutex;
 
-    fn with_tmp_local_appdata<F: FnOnce()>(f: F) {
-        let dir = tempfile::TempDir::new().expect("tempdir");
-        let prev = std::env::var("LOCALAPPDATA").ok();
-        std::env::set_var("LOCALAPPDATA", dir.path());
-        f();
-        match prev {
-            Some(v) => std::env::set_var("LOCALAPPDATA", v),
-            None => std::env::remove_var("LOCALAPPDATA"),
-        }
-    }
+    use crate::test_utils::with_tmp_local_appdata;
 
     fn placeholder_record() -> SessionRecord {
         let scrollback = Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP)));

@@ -80,7 +80,7 @@ pub fn load_all() -> Result<Vec<PersistedSession>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tempfile::TempDir;
+    use crate::test_utils::with_tmp_local_appdata;
 
     fn sample_record(id: &str) -> PersistedSession {
         PersistedSession {
@@ -93,17 +93,6 @@ mod tests {
             env: vec![("KEY".to_string(), "VALUE".to_string())],
             last_event_at_ms: 1714820000000,
             state: "idle".to_string(),
-        }
-    }
-
-    fn with_tmp_local_appdata<F: FnOnce()>(f: F) {
-        let dir = TempDir::new().expect("tempdir");
-        let prev = std::env::var("LOCALAPPDATA").ok();
-        std::env::set_var("LOCALAPPDATA", dir.path());
-        f();
-        match prev {
-            Some(v) => std::env::set_var("LOCALAPPDATA", v),
-            None => std::env::remove_var("LOCALAPPDATA"),
         }
     }
 
