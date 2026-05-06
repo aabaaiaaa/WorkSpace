@@ -154,9 +154,6 @@ function parseAutoGrid(value: string): number {
   return 9; // "3x3" or unknown → default
 }
 
-// pageOfSlot is referenced by helpers in T8+; suppress unused-locals
-// errors until those tasks land.
-void pageOfSlot;
 
 // Auto / Fixed renderers — implemented in T15 / T16.
 function rerender(): void {
@@ -354,35 +351,53 @@ async function handleEmptySlotClick(slotIdx: number): Promise<void> {
   }
 }
 
-// Stubs for downstream tasks.
 export function onSessionAdded(sessionId: string): void {
-  let assignmentsChanged = false;
-  if (state.mode !== "auto") {
-    // Fixed mode: auto-fill the first empty slot if any.
-    const idx = state.assignments.findIndex(s => s === null);
-    if (idx >= 0) {
-      state.assignments[idx] = sessionId;
-      assignmentsChanged = true;
-    }
+  // Plan 8: both modes use a flat assignments array. Find first empty slot,
+  // or append at the end (auto-grow page count if needed).
+  if (state.assignments.includes(sessionId)) {
+    // Already assigned (e.g., reset_session_state_for_test re-emitted) — no-op.
+    rerender();
+    return;
+  }
+  let idx = state.assignments.findIndex(s => s === null);
+  if (idx < 0) {
+    state.assignments.push(sessionId);
+    idx = state.assignments.length - 1;
+  } else {
+    state.assignments[idx] = sessionId;
+  }
+  // Auto-jump to the page containing the new slot.
+  const targetPage = pageOfSlot(idx);
+  if (state.currentPage !== targetPage) {
+    state.currentPage = targetPage;
+    flashPageIndicator();
   }
   rerender();
-  // C4: Auto mode doesn't track assignments, so persist is wasted IPC + disk write.
-  if (assignmentsChanged) persistLayout();
+  refreshSidebarHiddenState();
+  persistLayout();
 }
 
 export function onSessionRemoved(sessionId: string): void {
-  let assignmentsChanged = false;
-  if (state.mode !== "auto") {
-    const idx = state.assignments.indexOf(sessionId);
-    if (idx >= 0) {
-      state.assignments[idx] = null;
-      assignmentsChanged = true;
-    }
+  const idx = state.assignments.indexOf(sessionId);
+  if (idx < 0) {
+    // Wasn't in any slot (e.g., closed while hidden) — sidebar update only.
+    if (focusedSessionId === sessionId) focusedSessionId = null;
+    refreshSidebarHiddenState();
+    return;
   }
+  state.assignments[idx] = null;
+  if (state.mode === "auto") {
+    compactAuto();
+  }
+  collapseEmptyPages();
   if (focusedSessionId === sessionId) focusedSessionId = null;
+  if (state.currentPage >= pageCount()) {
+    state.currentPage = pageCount() - 1;
+    flashPageIndicator();
+  }
   rerender();
-  // C4: skip persist in Auto mode (assignments unused there).
-  if (assignmentsChanged) persistLayout();
+  refreshSidebarHiddenState();
+  persistLayout();
 }
 
 export function onSessionStateChanged(_sessionId: string): void {
@@ -509,4 +524,17 @@ function renderPageNav(): void {
 
 function attachRemoveButton(_pane: HTMLElement, _sessionId: string): void {
   // Implemented in Task 13
+}
+
+function compactAuto(): void {
+  // Implemented in Task 10
+}
+
+function collapseEmptyPages(): void {
+  // Implemented in Task 10
+}
+
+function refreshSidebarHiddenState(): void {
+  // Implemented in Task 14 (sidebar.ts exports the function; this is a stub
+  // until Task 14 imports/wires it through).
 }
