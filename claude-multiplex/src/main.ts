@@ -13,6 +13,7 @@ import { openNewSessionModal } from "./modals/new_session";
 import { openSettingsModal } from "./modals/settings";
 import * as layout from "./layout";
 import type { LayoutMode } from "./layout";
+import * as reposPanel from "./panels/repos";
 
 let unlistenAdded: UnlistenFn | null = null;
 let unlistenRemoved: UnlistenFn | null = null;
@@ -74,6 +75,10 @@ window.addEventListener("DOMContentLoaded", async () => {
   // Store; rebuild SessionEntry + xterm for each).
   await hydrateFromBackend();
   hydrateSidebar();
+
+  // Plan 9: hydrate repos panel.
+  const reposTree = document.getElementById("repos-tree");
+  if (reposTree) await reposPanel.hydrateReposPanel(reposTree);
 
   // Plan 6: hydrate layout state and reconcile panes.
   await layout.hydrateLayoutState(panes);
