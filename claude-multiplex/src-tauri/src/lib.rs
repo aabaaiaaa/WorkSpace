@@ -49,6 +49,9 @@ pub fn run() {
                     commands::get_layout_state,
                     commands::save_layout_state,
                     commands::reset_session_state_for_test,
+                    crate::repos::list_repos,
+                    crate::repos::add_folder,
+                    crate::repos::remove_repo,
                 ]
             }
             #[cfg(not(feature = "test-utils"))]
@@ -70,6 +73,9 @@ pub fn run() {
                     commands::save_settings,
                     commands::get_layout_state,
                     commands::save_layout_state,
+                    crate::repos::list_repos,
+                    crate::repos::add_folder,
+                    crate::repos::remove_repo,
                 ]
             }
         })
