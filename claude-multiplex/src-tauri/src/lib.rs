@@ -3,7 +3,7 @@ pub mod dispatch;
 pub mod hook_server;
 pub mod job_object;
 pub mod layout_state;
-mod repos_state;
+pub mod repos_state;
 mod scan_roots_state;
 mod panel_state;
 mod repos;
