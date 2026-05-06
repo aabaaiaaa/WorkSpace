@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { findSession, getAllSessions, setActiveSession, type SessionEntry } from "./sessions";
 import { mountAndResumeSession } from "./sessions";
 import { openSlotPicker, type SlotCandidate } from "./modals/slot_picker";
+import { refreshSidebarHiddenState as sidebarRefreshHidden } from "./sidebar";
 
 // SessionEntry is referenced by helpers in T16/T17; suppress unused-locals
 // errors until those tasks land.
@@ -680,6 +681,5 @@ function collapseEmptyPages(): void {
 }
 
 function refreshSidebarHiddenState(): void {
-  // Implemented in Task 14 (sidebar.ts exports the function; this is a stub
-  // until Task 14 imports/wires it through).
+  sidebarRefreshHidden();
 }
