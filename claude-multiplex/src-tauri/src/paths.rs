@@ -71,34 +71,43 @@ pub fn read_runtime_json() -> Result<RuntimeJson> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_utils::with_tmp_local_appdata;
 
     #[test]
     fn local_app_dir_creates_directory() {
-        let path = local_app_dir().expect("resolves");
-        assert!(path.is_dir(), "expected directory: {}", path.display());
-        assert!(path.ends_with("ClaudeMultiplex"));
+        with_tmp_local_appdata(|| {
+            let path = local_app_dir().expect("resolves");
+            assert!(path.is_dir(), "expected directory: {}", path.display());
+            assert!(path.ends_with("ClaudeMultiplex"));
+        });
     }
 
     #[test]
     fn runtime_json_round_trips() {
-        let rt = RuntimeJson { port: 51234, token: "abc123".into() };
-        write_runtime_json(&rt).expect("write");
-        let read = read_runtime_json().expect("read");
-        assert_eq!(read.port, 51234);
-        assert_eq!(read.token, "abc123");
+        with_tmp_local_appdata(|| {
+            let rt = RuntimeJson { port: 51234, token: "abc123".into() };
+            write_runtime_json(&rt).expect("write");
+            let read = read_runtime_json().expect("read");
+            assert_eq!(read.port, 51234);
+            assert_eq!(read.token, "abc123");
+        });
     }
 
     #[test]
     fn log_dir_creates_logs_subdirectory() {
-        let path = log_dir().expect("resolves");
-        assert!(path.is_dir(), "expected directory: {}", path.display());
-        assert!(path.ends_with("logs"));
+        with_tmp_local_appdata(|| {
+            let path = log_dir().expect("resolves");
+            assert!(path.is_dir(), "expected directory: {}", path.display());
+            assert!(path.ends_with("logs"));
+        });
     }
 
     #[test]
     fn persistence_dir_creates_sessions_subdirectory() {
-        let path = persistence_dir().expect("resolves");
-        assert!(path.is_dir(), "expected directory: {}", path.display());
-        assert!(path.ends_with("sessions"));
+        with_tmp_local_appdata(|| {
+            let path = persistence_dir().expect("resolves");
+            assert!(path.is_dir(), "expected directory: {}", path.display());
+            assert!(path.ends_with("sessions"));
+        });
     }
 }

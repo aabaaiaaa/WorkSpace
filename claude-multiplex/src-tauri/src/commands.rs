@@ -765,3 +765,38 @@ pub fn get_layout_state() -> Result<crate::layout_state::LayoutState, String> {
 pub fn save_layout_state(layout: crate::layout_state::LayoutState) -> Result<(), String> {
     crate::layout_state::save(&layout).map_err(|e| format!("save: {e}"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_utils::with_tmp_local_appdata;
+
+    #[test]
+    fn resolve_cmd_empty_with_settings_returns_default_cmd() {
+        with_tmp_local_appdata(|| {
+            let s = crate::settings::Settings {
+                default_cmd: "fake-claude.exe".to_string(),
+                default_model: String::new(),
+                default_args: Vec::new(),
+                default_cwd: None,
+            };
+            crate::settings::save(&s).expect("save settings");
+            assert_eq!(resolve_cmd(""), "fake-claude.exe");
+        });
+    }
+
+    #[test]
+    fn resolve_cmd_empty_with_no_settings_returns_claude() {
+        with_tmp_local_appdata(|| {
+            // No settings.json on disk → settings::load returns Settings::default()
+            // whose default_cmd is "claude".
+            assert_eq!(resolve_cmd(""), "claude");
+        });
+    }
+
+    #[test]
+    fn resolve_cmd_non_empty_passes_through() {
+        // Doesn't touch settings — non-empty branch never reads.
+        assert_eq!(resolve_cmd("powershell.exe"), "powershell.exe");
+    }
+}
