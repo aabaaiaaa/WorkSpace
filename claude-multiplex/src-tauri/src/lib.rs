@@ -53,6 +53,7 @@ pub fn run() {
                     crate::repos::add_folder,
                     crate::repos::remove_repo,
                     crate::repos::list_subdirs,
+                    crate::repos::scan_for_repos,
                 ]
             }
             #[cfg(not(feature = "test-utils"))]
@@ -78,6 +79,7 @@ pub fn run() {
                     crate::repos::add_folder,
                     crate::repos::remove_repo,
                     crate::repos::list_subdirs,
+                    crate::repos::scan_for_repos,
                 ]
             }
         })

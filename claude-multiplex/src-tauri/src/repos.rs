@@ -54,7 +54,7 @@ fn is_pruned(entry: &DirEntry) -> bool {
     PRUNED_DIRS.iter().any(|p| *p == name)
 }
 
-use crate::repos_state::{self, RepoEntry, RepoKind, RepoSource};
+use crate::repos_state::{self, RepoEntry, RepoKind, RepoSource, ReposFile};
 use serde::Serialize;
 
 /// Wire-shape for `list_repos`: same as `RepoEntry` plus a runtime `exists` bit.
@@ -186,6 +186,92 @@ pub fn list_subdirs(path: String) -> Result<Vec<DirEntryView>, String> {
     }
     out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     Ok(out)
+}
+
+use crate::scan_roots_state::{self, ScanRoot, ScanRootsFile};
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ScanResult {
+    pub added: Vec<RepoEntryView>,
+    #[serde(rename = "skippedDuplicates")]
+    pub skipped_duplicates: u32,
+    #[serde(rename = "rootId")]
+    pub root_id: String,
+}
+
+#[tauri::command]
+pub fn scan_for_repos(root_path: String) -> Result<ScanResult, String> {
+    let root = PathBuf::from(&root_path);
+    if !root.is_dir() {
+        return Err(format!("not a directory: {}", root_path));
+    }
+    let canon_root = canon_or_self(&root);
+    let canon_root_str = canon_root.to_string_lossy().to_string();
+
+    // Upsert the scan_root.
+    let mut roots = scan_roots_state::load().map_err(|e| format!("load roots: {e}"))?;
+    let root_id = match roots
+        .roots
+        .iter_mut()
+        .find(|r| canon_or_self(Path::new(&r.path)) == canon_root)
+    {
+        Some(existing) => {
+            existing.last_scanned_at_ms = now_ms();
+            existing.id.clone()
+        }
+        None => {
+            let id = new_uuid();
+            roots.roots.push(ScanRoot {
+                id: id.clone(),
+                path: canon_root_str.clone(),
+                last_scanned_at_ms: now_ms(),
+            });
+            id
+        }
+    };
+    scan_roots_state::save(&roots).map_err(|e| format!("save roots: {e}"))?;
+
+    // Walk for repos.
+    let found = walk_for_git_repos(&canon_root);
+
+    // Merge with existing entries.
+    let mut entries_file = repos_state::load().map_err(|e| format!("load entries: {e}"))?;
+    let mut added = Vec::new();
+    let mut skipped: u32 = 0;
+    for repo_path in found {
+        let canon = canon_or_self(&repo_path);
+        if entries_file
+            .entries
+            .iter()
+            .any(|e| canon_or_self(Path::new(&e.path)) == canon)
+        {
+            skipped += 1;
+            continue;
+        }
+        let entry = RepoEntry {
+            id: new_uuid(),
+            path: canon.to_string_lossy().to_string(),
+            name: canon
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| canon.to_string_lossy().to_string()),
+            kind: RepoKind::Git,
+            added_at_ms: now_ms(),
+            source: RepoSource::Scan { root_id: root_id.clone() },
+        };
+        entries_file.entries.push(entry.clone());
+        added.push(to_view(&entry));
+    }
+    repos_state::save(&entries_file).map_err(|e| format!("save entries: {e}"))?;
+
+    Ok(ScanResult { added, skipped_duplicates: skipped, root_id })
+}
+
+// Wipe-and-test helper used by integration tests.
+#[cfg(test)]
+fn _wipe_for_tests() {
+    let _ = repos_state::save(&ReposFile::default());
+    let _ = scan_roots_state::save(&ScanRootsFile::default());
 }
 
 #[cfg(test)]
@@ -331,5 +417,57 @@ mod tests {
     fn list_subdirs_errors_on_missing() {
         let err = super::list_subdirs("Z:\\nope\\plan9".to_string()).unwrap_err();
         assert!(err.contains("not a directory"), "got: {}", err);
+    }
+
+    #[test]
+    fn scan_for_repos_records_root_and_adds_entries() {
+        with_tmp_local_appdata(|| {
+            super::_wipe_for_tests();
+            let tmp = tempdir().unwrap();
+            std::fs::create_dir_all(tmp.path().join("a/.git")).unwrap();
+            std::fs::create_dir_all(tmp.path().join("b/.git")).unwrap();
+            let result = super::scan_for_repos(tmp.path().to_string_lossy().to_string()).expect("ok");
+            assert_eq!(result.added.len(), 2);
+            assert_eq!(result.skipped_duplicates, 0);
+            let entries = repos_state::load().unwrap();
+            assert_eq!(entries.entries.len(), 2);
+            let roots = crate::scan_roots_state::load().unwrap();
+            assert_eq!(roots.roots.len(), 1);
+        });
+    }
+
+    #[test]
+    fn scan_for_repos_skips_duplicates_and_preserves_manual_source() {
+        with_tmp_local_appdata(|| {
+            super::_wipe_for_tests();
+            let tmp = tempdir().unwrap();
+            std::fs::create_dir_all(tmp.path().join("a/.git")).unwrap();
+            // Pre-add as manual.
+            super::add_folder(tmp.path().join("a").to_string_lossy().to_string()).expect("ok");
+            let result = super::scan_for_repos(tmp.path().to_string_lossy().to_string()).expect("ok");
+            assert_eq!(result.added.len(), 0);
+            assert_eq!(result.skipped_duplicates, 1);
+            let entries = repos_state::load().unwrap();
+            assert_eq!(entries.entries.len(), 1);
+            assert_eq!(entries.entries[0].source, RepoSource::Manual);
+        });
+    }
+
+    #[test]
+    fn scan_for_repos_updates_existing_root_timestamp() {
+        with_tmp_local_appdata(|| {
+            super::_wipe_for_tests();
+            let tmp = tempdir().unwrap();
+            super::scan_for_repos(tmp.path().to_string_lossy().to_string()).expect("first");
+            let roots1 = crate::scan_roots_state::load().unwrap();
+            let id1 = roots1.roots[0].id.clone();
+            let ts1 = roots1.roots[0].last_scanned_at_ms;
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            super::scan_for_repos(tmp.path().to_string_lossy().to_string()).expect("second");
+            let roots2 = crate::scan_roots_state::load().unwrap();
+            assert_eq!(roots2.roots.len(), 1);
+            assert_eq!(roots2.roots[0].id, id1);
+            assert!(roots2.roots[0].last_scanned_at_ms >= ts1);
+        });
     }
 }
