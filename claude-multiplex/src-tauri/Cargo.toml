@@ -18,6 +18,13 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+# Compile-gated test-only commands (e.g. reset_session_state_for_test). Enabled
+# by the e2e harness via `cargo build --features test-utils`. NEVER ship in
+# release builds — it provides a way to wipe in-memory session state which
+# would let any frontend caller silently kill all live sessions.
+test-utils = []
+
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"

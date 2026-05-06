@@ -4,18 +4,9 @@
 #![cfg(target_os = "windows")]
 
 use claude_multiplex_lib::persistence::{self, PersistedSession};
-use tempfile::TempDir;
 
-fn with_tmp_local_appdata<F: FnOnce()>(f: F) {
-    let dir = TempDir::new().expect("tempdir");
-    let prev = std::env::var("LOCALAPPDATA").ok();
-    std::env::set_var("LOCALAPPDATA", dir.path());
-    f();
-    match prev {
-        Some(v) => std::env::set_var("LOCALAPPDATA", v),
-        None => std::env::remove_var("LOCALAPPDATA"),
-    }
-}
+mod common;
+use common::with_tmp_local_appdata;
 
 fn sample(id: &str) -> PersistedSession {
     PersistedSession {

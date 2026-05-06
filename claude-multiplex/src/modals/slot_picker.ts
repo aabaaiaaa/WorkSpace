@@ -1,4 +1,4 @@
-import { buildBackdrop } from "./_helpers";
+import { buildBackdrop, escapeHtml } from "./_helpers";
 
 export interface SlotCandidate {
   sessionId: string;
@@ -72,10 +72,3 @@ function buildModal(slotIdx: number, candidates: SlotCandidate[]): HTMLDivElemen
   return modal;
 }
 
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}

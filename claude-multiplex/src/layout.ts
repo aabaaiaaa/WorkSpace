@@ -9,6 +9,12 @@ void (null as unknown as SessionEntry);
 
 export type LayoutMode = "auto" | "fixed_1x2" | "fixed_2x2" | "fixed_3x3";
 
+const VALID_LAYOUT_MODES: readonly LayoutMode[] = ["auto", "fixed_1x2", "fixed_2x2", "fixed_3x3"] as const;
+
+function isValidLayoutMode(value: unknown): value is LayoutMode {
+  return typeof value === "string" && (VALID_LAYOUT_MODES as readonly string[]).includes(value);
+}
+
 export interface LayoutState {
   mode: LayoutMode;
   assignments: (string | null)[];
@@ -32,6 +38,12 @@ export async function hydrateLayoutState(container: HTMLElement): Promise<void> 
   } catch (e) {
     console.warn("get_layout_state failed; using default:", e);
     state = { mode: "auto", assignments: [] };
+  }
+  // C6: defend against future-version JSON downgrades — if mode isn't in the
+  // allowed set (e.g. saved as fixed_4x4 by a future plan), reset to auto.
+  if (!isValidLayoutMode(state.mode)) {
+    console.warn("layout.json mode invalid; resetting to auto:", state.mode);
+    state.mode = "auto";
   }
   // Validate assignments — drop any that reference unknown sessions.
   state.assignments = state.assignments.map(id => (id && findSession(id) ? id : null));
@@ -151,8 +163,8 @@ function createResumablePanePlaceholder(entry: SessionEntry): HTMLDivElement {
     </div>
   `;
   pane.addEventListener("click", () => {
-    if (pane.classList.contains("resumable") && panesContainer) {
-      mountAndResumeSession(entry.sessionId, panesContainer).catch(err =>
+    if (pane.classList.contains("resumable")) {
+      mountAndResumeSession(entry.sessionId).catch(err =>
         console.warn("mountAndResumeSession failed:", err),
       );
     }
@@ -255,25 +267,33 @@ async function handleEmptySlotClick(slotIdx: number): Promise<void> {
 
 // Stubs for downstream tasks.
 export function onSessionAdded(sessionId: string): void {
+  let assignmentsChanged = false;
   if (state.mode !== "auto") {
     // Fixed mode: auto-fill the first empty slot if any.
     const idx = state.assignments.findIndex(s => s === null);
     if (idx >= 0) {
       state.assignments[idx] = sessionId;
+      assignmentsChanged = true;
     }
   }
   rerender();
-  persistLayout();
+  // C4: Auto mode doesn't track assignments, so persist is wasted IPC + disk write.
+  if (assignmentsChanged) persistLayout();
 }
 
 export function onSessionRemoved(sessionId: string): void {
+  let assignmentsChanged = false;
   if (state.mode !== "auto") {
     const idx = state.assignments.indexOf(sessionId);
-    if (idx >= 0) state.assignments[idx] = null;
+    if (idx >= 0) {
+      state.assignments[idx] = null;
+      assignmentsChanged = true;
+    }
   }
   if (focusedSessionId === sessionId) focusedSessionId = null;
   rerender();
-  persistLayout();
+  // C4: skip persist in Auto mode (assignments unused there).
+  if (assignmentsChanged) persistLayout();
 }
 
 export function onSessionStateChanged(_sessionId: string): void {
@@ -292,7 +312,7 @@ export function handleSidebarClick(sessionId: string): void {
     // Pane already in the layout — just focus it.
     if (pane.classList.contains("resumable")) {
       // Resumable pane — clicking it (or the row) should resume.
-      mountAndResumeSession(sessionId, panesContainer).catch(err =>
+      mountAndResumeSession(sessionId).catch(err =>
         console.warn("mountAndResumeSession failed:", err),
       );
     } else {

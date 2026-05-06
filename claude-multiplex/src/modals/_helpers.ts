@@ -38,3 +38,15 @@ export function parseWhitespaceArgs(input: string): string[] {
   const trimmed = input.trim();
   return trimmed ? trimmed.split(/\s+/) : [];
 }
+
+/**
+ * Escape HTML special characters for safe insertion into innerHTML attribute or text contexts.
+ * Covers `&`, `<`, `>`, `"`. Single-quote not escaped (templates here use double quotes).
+ */
+export function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}

@@ -98,7 +98,7 @@ export const config: WebdriverIO.Config = {
     };
 
     try {
-      execSync("npm run tauri build -- --debug --no-bundle", {
+      execSync("npm run tauri build -- --debug --no-bundle --features test-utils", {
         cwd: claudeMultiplexDir,
         stdio: "inherit",
         shell: os.platform() === "win32" ? "cmd.exe" : "/bin/sh",
@@ -175,8 +175,17 @@ export const config: WebdriverIO.Config = {
       // process wasn't running — fine
     }
     const localAppData = process.env["LOCALAPPDATA"] ?? "";
-    const lockPath = path.join(localAppData, "com.claudemultiplex.app", "EBWebView", "Default", "LOCK");
-    try { fs.unlinkSync(lockPath); } catch { /* ignore */ }
+    // Plan 7 B1 Fix 1: rmtree the entire EBWebView profile dir per session.
+    // The shared profile accumulates state between specs even after LOCK cleanup;
+    // a wiped profile dir forces WebView2 to re-init from scratch.
+    const ebDir = path.join(localAppData, "com.claudemultiplex.app", "EBWebView");
+    try {
+      if (fs.existsSync(ebDir)) {
+        fs.rmSync(ebDir, { recursive: true, force: true });
+      }
+    } catch (e) {
+      console.warn("[wdio.beforeSession] EBWebView rmtree failed:", e);
+    }
     // Clean ClaudeMultiplex state — settings.json, layout.json, sessions/*.json,
     // runtime.json. Specs that need specific state (e.g. cmd.exe defaults) write
     // settings.json AFTER the session starts; spawn_pty re-reads on every spawn.

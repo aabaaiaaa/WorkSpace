@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open as openFolderDialog } from "@tauri-apps/plugin-dialog";
-import { buildBackdrop, parseWhitespaceArgs } from "./_helpers";
+import { buildBackdrop, parseWhitespaceArgs, escapeHtml } from "./_helpers";
 
 interface Settings {
   default_cmd: string;
@@ -137,10 +137,3 @@ function buildModal(settings: Settings): HTMLDivElement {
   return modal;
 }
 
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}

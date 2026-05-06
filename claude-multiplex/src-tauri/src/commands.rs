@@ -12,6 +12,20 @@ use std::thread;
 use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
 
+/// Resolve the cmd a spawn should run. If `passed` is empty, load
+/// `Settings::default_cmd` (falling back to `"claude"` if settings can't be
+/// read). Otherwise pass through `passed`. Extracted from `spawn_pty` so the
+/// branch can be unit-tested without Tauri scaffolding.
+pub fn resolve_cmd(passed: &str) -> String {
+    if passed.is_empty() {
+        crate::settings::load()
+            .map(|s| s.default_cmd)
+            .unwrap_or_else(|_| "claude".to_string())
+    } else {
+        passed.to_string()
+    }
+}
+
 #[tauri::command]
 pub fn spawn_pty(
     app: AppHandle,
@@ -28,16 +42,9 @@ pub fn spawn_pty(
 
     let session_id = Uuid::new_v4().to_string();
 
-    // If the frontend passes an empty cmd string, resolve from settings.
-    // This lets the New Session modal omit the cmd field — the backend uses
-    // settings.default_cmd ("claude" by default).
-    let resolved_cmd = if cmd.is_empty() {
-        crate::settings::load()
-            .map(|s| s.default_cmd)
-            .unwrap_or_else(|_| "claude".to_string())
-    } else {
-        cmd.clone()
-    };
+    // Plan 6 T6 + Plan 7 B4: empty-cmd resolution lives in resolve_cmd helper
+    // (unit-tested directly).
+    let resolved_cmd = resolve_cmd(&cmd);
 
     let mut env_with_id: Vec<(String, String)> = env.clone();
     env_with_id.push(("CLAUDE_MULTIPLEX_SESSION_ID".to_string(), session_id.clone()));
@@ -757,4 +764,87 @@ pub fn get_layout_state() -> Result<crate::layout_state::LayoutState, String> {
 #[tauri::command]
 pub fn save_layout_state(layout: crate::layout_state::LayoutState) -> Result<(), String> {
     crate::layout_state::save(&layout).map_err(|e| format!("save: {e}"))
+}
+
+/// Test-only: kill all live PTYs, clear in-memory session state, then re-hydrate
+/// from disk so persisted sessions reappear as Resumable rows. Mimics what
+/// happens at app cold-start (lib.rs setup) — the next refresh's `list_sessions`
+/// returns the persisted sessions in `Resumable` state.
+///
+/// Gated behind `test-utils` Cargo feature — release builds without that
+/// feature won't compile this code.
+#[cfg(feature = "test-utils")]
+#[tauri::command]
+pub fn reset_session_state_for_test(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<Store>>,
+) -> Result<(), String> {
+    state.kill_all_ptys_and_clear().map_err(|e| format!("reset: {e}"))?;
+    // Settle: dispatch threads watching the killed PTYs may still emit a final
+    // SessionEnd / ChildExitNonZero. We drained the sessions map, so they'll
+    // find no record and no-op — but we want to win the race against any
+    // delayed event, so a brief sleep before re-hydrate is belt-and-braces.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    // Re-hydrate from disk into in-memory store + emit session:added so the
+    // sidebar repopulates without needing a WebView refresh + cold-start path.
+    let records = crate::persistence::load_all().map_err(|e| format!("load_all: {e}"))?;
+    let mut sessions = state.sessions.lock().map_err(|e| format!("sessions lock: {e}"))?;
+    for p in records {
+        let info = SessionInfo {
+            session_id: p.session_id.clone(),
+            name: p.name.clone(),
+            state: state_store::State::Resumable,
+            claude_session_id: p.claude_session_id.clone(),
+            last_event_at_ms: p.last_event_at_ms,
+        };
+        let record = SessionRecord {
+            state: state_store::State::Resumable,
+            last_event_at_ms: p.last_event_at_ms,
+            claude_session_id: p.claude_session_id,
+            name: p.name,
+            cwd: p.cwd,
+            cmd: p.cmd,
+            args: p.args,
+            env: p.env,
+            live: None,
+        };
+        sessions.insert(p.session_id.clone(), record);
+        let _ = app.emit("session:added", &info);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_utils::with_tmp_local_appdata;
+
+    #[test]
+    fn resolve_cmd_empty_with_settings_returns_default_cmd() {
+        with_tmp_local_appdata(|| {
+            let s = crate::settings::Settings {
+                default_cmd: "fake-claude.exe".to_string(),
+                default_model: String::new(),
+                default_args: Vec::new(),
+                default_cwd: None,
+            };
+            crate::settings::save(&s).expect("save settings");
+            assert_eq!(resolve_cmd(""), "fake-claude.exe");
+        });
+    }
+
+    #[test]
+    fn resolve_cmd_empty_with_no_settings_returns_claude() {
+        with_tmp_local_appdata(|| {
+            // No settings.json on disk → settings::load returns Settings::default()
+            // whose default_cmd is "claude".
+            assert_eq!(resolve_cmd(""), "claude");
+        });
+    }
+
+    #[test]
+    fn resolve_cmd_non_empty_passes_through() {
+        // Doesn't touch settings — non-empty branch never reads.
+        assert_eq!(resolve_cmd("powershell.exe"), "powershell.exe");
+    }
 }
