@@ -637,8 +637,23 @@ function renderPageNav(): void {
   }
 }
 
-function attachRemoveButton(_pane: HTMLElement, _sessionId: string): void {
-  // Implemented in Task 13
+function attachRemoveButton(pane: HTMLElement, sessionId: string): void {
+  // Don't add to placeholders or empty slots.
+  if (pane.classList.contains("resumable") || pane.classList.contains("empty")) return;
+  // Dedup — element-scoped, since paneEls are re-attached across renders.
+  if (pane.querySelector(":scope > .remove-btn")) return;
+  const btn = document.createElement("button");
+  btn.className = "remove-btn";
+  btn.type = "button";
+  btn.textContent = "−";
+  btn.title = "Remove from grid (session stays alive)";
+  btn.tabIndex = -1;
+  btn.addEventListener("mousedown", e => e.preventDefault());
+  btn.addEventListener("click", e => {
+    e.stopPropagation();
+    removeSessionFromGrid(sessionId);
+  });
+  pane.appendChild(btn);
 }
 
 function compactAuto(): void {
