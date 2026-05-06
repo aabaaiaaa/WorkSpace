@@ -51,6 +51,8 @@ function renderTree(): void {
   for (const entry of entries) {
     treeContainer.appendChild(buildRepoRow(entry));
   }
+  applySelectionClasses();
+  refreshNewSessionButton();
 }
 
 function buildRepoRow(entry: RepoEntryView): HTMLDivElement {
@@ -67,6 +69,13 @@ function buildRepoRow(entry: RepoEntryView): HTMLDivElement {
     <span class="row-icon ${entry.kind}">${entry.kind === "git" ? "⎇" : "▢"}</span>
     <span class="row-name">${escapeHtml(entry.name)}</span>
   `;
+  // Click body → select. Chevron click is handled separately (Task 17).
+  header.addEventListener("click", e => {
+    const target = e.target as HTMLElement;
+    if (target.dataset.action === "toggle") return;
+    selectFolder(entry.path);
+    e.stopPropagation();
+  });
   row.appendChild(header);
 
   const sub = document.createElement("div");
@@ -74,7 +83,56 @@ function buildRepoRow(entry: RepoEntryView): HTMLDivElement {
   sub.textContent = entry.path;
   row.appendChild(sub);
 
+  // Hover − to remove the entry from the list (does not delete from disk).
+  const removeBtn = document.createElement("button");
+  removeBtn.className = "remove-btn";
+  removeBtn.type = "button";
+  removeBtn.textContent = "−";
+  removeBtn.title = "Remove from list";
+  removeBtn.tabIndex = -1;
+  removeBtn.addEventListener("mousedown", e => e.preventDefault());
+  removeBtn.addEventListener("click", async e => {
+    e.stopPropagation();
+    try {
+      await invoke("remove_repo", { id: entry.id });
+    } catch (err) {
+      console.warn("remove_repo failed:", err);
+    }
+    if (selectedPath === entry.path) {
+      selectedPath = null;
+    }
+    await reloadEntries();
+  });
+  row.appendChild(removeBtn);
+
   return row;
+}
+
+function selectFolder(path: string): void {
+  selectedPath = path;
+  applySelectionClasses();
+  refreshNewSessionButton();
+}
+
+function applySelectionClasses(): void {
+  if (!treeContainer) return;
+  treeContainer.querySelectorAll<HTMLElement>(".repo-row.selected, .dir-row.selected").forEach(el =>
+    el.classList.remove("selected"),
+  );
+  if (!selectedPath) return;
+  const sel = treeContainer.querySelector<HTMLElement>(`[data-path="${cssEscape(selectedPath)}"]`);
+  if (sel) sel.classList.add("selected");
+}
+
+function cssEscape(s: string): string {
+  // Minimal CSS-attribute-selector escaping for backslash + double-quote.
+  return s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+function refreshNewSessionButton(): void {
+  const btn = document.getElementById("repos-new-session") as HTMLButtonElement | null;
+  if (!btn) return;
+  btn.disabled = selectedPath === null;
 }
 
 function escapeHtml(s: string): string {
