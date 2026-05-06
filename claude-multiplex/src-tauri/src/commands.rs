@@ -12,6 +12,20 @@ use std::thread;
 use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
 
+/// Resolve the cmd a spawn should run. If `passed` is empty, load
+/// `Settings::default_cmd` (falling back to `"claude"` if settings can't be
+/// read). Otherwise pass through `passed`. Extracted from `spawn_pty` so the
+/// branch can be unit-tested without Tauri scaffolding.
+pub fn resolve_cmd(passed: &str) -> String {
+    if passed.is_empty() {
+        crate::settings::load()
+            .map(|s| s.default_cmd)
+            .unwrap_or_else(|_| "claude".to_string())
+    } else {
+        passed.to_string()
+    }
+}
+
 #[tauri::command]
 pub fn spawn_pty(
     app: AppHandle,
@@ -28,16 +42,9 @@ pub fn spawn_pty(
 
     let session_id = Uuid::new_v4().to_string();
 
-    // If the frontend passes an empty cmd string, resolve from settings.
-    // This lets the New Session modal omit the cmd field — the backend uses
-    // settings.default_cmd ("claude" by default).
-    let resolved_cmd = if cmd.is_empty() {
-        crate::settings::load()
-            .map(|s| s.default_cmd)
-            .unwrap_or_else(|_| "claude".to_string())
-    } else {
-        cmd.clone()
-    };
+    // Plan 6 T6 + Plan 7 B4: empty-cmd resolution lives in resolve_cmd helper
+    // (unit-tested directly).
+    let resolved_cmd = resolve_cmd(&cmd);
 
     let mut env_with_id: Vec<(String, String)> = env.clone();
     env_with_id.push(("CLAUDE_MULTIPLEX_SESSION_ID".to_string(), session_id.clone()));
