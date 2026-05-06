@@ -72,7 +72,11 @@ function buildRepoRow(entry: RepoEntryView): HTMLDivElement {
   // Click body → select. Chevron click is handled separately (Task 17).
   header.addEventListener("click", e => {
     const target = e.target as HTMLElement;
-    if (target.dataset.action === "toggle") return;
+    if (target.dataset.action === "toggle") {
+      toggleExpand(entry.path, header).catch(err => console.warn(err));
+      e.stopPropagation();
+      return;
+    }
     selectFolder(entry.path);
     e.stopPropagation();
   });
@@ -141,4 +145,66 @@ function escapeHtml(s: string): string {
 
 export async function refresh(): Promise<void> {
   await reloadEntries();
+}
+
+// Tracks expanded paths so a re-render preserves expansion state.
+const expanded = new Set<string>();
+// Caches list_subdirs results so repeated expand/collapse doesn't re-invoke.
+const subdirCache = new Map<string, DirEntryView[]>();
+
+async function toggleExpand(path: string, headerEl: HTMLElement): Promise<void> {
+  const row = headerEl.closest(".repo-row, .dir-row") as HTMLElement | null;
+  if (!row) return;
+  const chevron = headerEl.querySelector<HTMLElement>(".row-chevron");
+  if (expanded.has(path)) {
+    expanded.delete(path);
+    const existing = row.querySelector<HTMLElement>(":scope > .children");
+    if (existing) existing.remove();
+    if (chevron) chevron.textContent = "▸";
+    return;
+  }
+  expanded.add(path);
+  if (chevron) chevron.textContent = "▾";
+  let children = subdirCache.get(path);
+  if (!children) {
+    try {
+      children = await invoke<DirEntryView[]>("list_subdirs", { path });
+    } catch (e) {
+      console.warn("list_subdirs failed:", e);
+      children = [];
+    }
+    subdirCache.set(path, children);
+  }
+  const childrenEl = document.createElement("div");
+  childrenEl.className = "children";
+  for (const child of children) {
+    childrenEl.appendChild(buildDirRow(child));
+  }
+  row.appendChild(childrenEl);
+  applySelectionClasses();
+}
+
+function buildDirRow(entry: DirEntryView): HTMLDivElement {
+  const row = document.createElement("div");
+  row.className = "dir-row";
+  row.dataset.path = entry.path;
+  const header = document.createElement("div");
+  header.className = "dir-row-header";
+  header.innerHTML = `
+    <span class="row-chevron" data-action="toggle">▸</span>
+    <span class="row-icon folder">▢</span>
+    <span class="row-name">${escapeHtml(entry.name)}</span>
+  `;
+  header.addEventListener("click", e => {
+    const target = e.target as HTMLElement;
+    if (target.dataset.action === "toggle") {
+      toggleExpand(entry.path, header).catch(err => console.warn(err));
+      e.stopPropagation();
+      return;
+    }
+    selectFolder(entry.path);
+    e.stopPropagation();
+  });
+  row.appendChild(header);
+  return row;
 }
