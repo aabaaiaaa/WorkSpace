@@ -244,7 +244,7 @@ async function mountLiveSession(
 
 export async function mountAndResumeSession(
   sessionId: string,
-  panesContainer: HTMLElement,
+  _panesContainer: HTMLElement,
 ): Promise<void> {
   const entry = sessions.get(sessionId);
   if (!entry) return;
@@ -264,8 +264,10 @@ export async function mountAndResumeSession(
     paneEl = document.createElement("div");
     paneEl.className = "pane live";
     paneEl.dataset.sessionId = sessionId;
-    panesContainer.appendChild(paneEl);
     entry.paneEl = paneEl;
+    // Plan 7 C3: layout owns pane placement. onSessionAdded triggers reconcile,
+    // which appends entry.paneEl to panesContainer in the correct layout slot.
+    layout.onSessionAdded(sessionId);
   }
 
   const termHandle = mountTerminal(paneEl);
