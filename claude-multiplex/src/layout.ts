@@ -154,10 +154,9 @@ function parseAutoGrid(value: string): number {
   return 9; // "3x3" or unknown → default
 }
 
-// pageOfSlot and slotsOnPage are referenced by helpers in T7+; suppress
-// unused-locals errors until those tasks land.
+// pageOfSlot is referenced by helpers in T8+; suppress unused-locals
+// errors until those tasks land.
 void pageOfSlot;
-void slotsOnPage;
 
 // Auto / Fixed renderers — implemented in T15 / T16.
 function rerender(): void {
@@ -181,6 +180,36 @@ function gridClassForCount(n: number): string {
   if (n <= 9) return "grid-3x3";
   return "grid-4x4";
 }
+
+// Returns the largest grid class allowed by the cap.
+function capToGridClass(cap: number): string {
+  if (cap <= 2) return "grid-1x2";
+  if (cap <= 4) return "grid-2x2";
+  return "grid-3x3";
+}
+
+// Limits a "natural" grid class (from gridClassForCount) to the cap.
+function capGridClass(natural: string, cap: number): string {
+  const order = ["grid-1x1", "grid-1x2", "grid-2x2", "grid-3x2", "grid-3x3", "grid-4x4"];
+  const naturalIdx = order.indexOf(natural);
+  const capStr = capToGridClass(cap);
+  const capIdx = order.indexOf(capStr);
+  if (naturalIdx < 0 || capIdx < 0) return capStr;
+  return naturalIdx > capIdx ? capStr : natural;
+}
+
+// Auto-mode: returns the grid class for a specific page.
+// Non-last pages are full → use the cap class. Last page scales using
+// gridClassForCount on the count of sessions on that page, then capped.
+function autoGridClassForPage(page: number): string {
+  const cap = autoSlotsPerPageCap();
+  const isLast = page === pageCount() - 1;
+  if (!isLast) return capToGridClass(cap);
+  const sessionsHere = slotsOnPage(page).filter(s => s !== null).length;
+  const natural = gridClassForCount(sessionsHere);
+  return capGridClass(natural, cap);
+}
+void autoGridClassForPage;
 
 function renderAuto(): void {
   if (!panesContainer) return;
