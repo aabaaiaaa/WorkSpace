@@ -21,15 +21,15 @@ function buildRow(session: SessionEntry): HTMLElement {
   row.dataset.sessionId = session.sessionId;
   row.dataset.uniq = crypto.randomUUID();
   row.addEventListener("click", () => {
+    // Plan 8: always make sure the session is visible in the grid first
+    // (re-attaches a hidden pane / jumps to its page). For resumable rows we
+    // also dispatch the resume event, which mounts xterm and upgrades the
+    // placeholder paneEl to live in place.
+    layout.showSessionInGrid(session.sessionId);
     if (session.lastState === "resumable") {
-      // Resumable rows resume on body click. The actual mount + invoke is
-      // handled by sessions.ts (which has the panes container + listener
-      // setup). We dispatch a custom event so sidebar.ts stays UI-only.
       window.dispatchEvent(
         new CustomEvent("cmx:resume-row-clicked", { detail: { sessionId: session.sessionId } })
       );
-    } else {
-      layout.handleSidebarClick(session.sessionId);
     }
   });
   row.addEventListener("mouseenter", () => {
@@ -106,12 +106,31 @@ export function addSessionRow(session: SessionEntry): void {
   rowEls.set(session.sessionId, row);
   list.appendChild(row);
   applyState(row, session, getActiveSessionId());
+  refreshSidebarHiddenState();
 }
 
 export function updateSessionRow(session: SessionEntry): void {
   const row = rowEls.get(session.sessionId);
   if (!row) return;
   applyState(row, session, getActiveSessionId());
+  refreshSidebarHiddenState();
+}
+
+/**
+ * Plan 8: dim sidebar rows for sessions that aren't currently in any layout slot.
+ * Called by layout.ts after every state change that may affect grid membership.
+ */
+export function refreshSidebarHiddenState(): void {
+  const assignments = layout.currentAssignments();
+  const inGrid = new Set<string>();
+  for (const a of assignments) {
+    if (a) inGrid.add(a);
+  }
+  document.querySelectorAll<HTMLElement>(".session-row").forEach(row => {
+    const id = row.dataset.sessionId ?? "";
+    if (!id) return;
+    row.classList.toggle("hidden-from-grid", !inGrid.has(id));
+  });
 }
 
 export function removeSessionRow(sessionId: string): void {

@@ -97,11 +97,15 @@ html, body {
   padding: 8px 10px;
   border-bottom: 1px solid #232323;
   cursor: pointer;
-  transition: opacity 3s linear;
 }
 .session-row:hover { background: #252525; }
 .session-row.active { background: #2a3540; }
-.session-row.fading { opacity: 0; }
+/* Fade-out animation for closed/error rows; scoped so other opacity changes
+   (e.g. .resumable, .hidden-from-grid) take effect instantly. */
+.session-row.fading {
+  transition: opacity 3s linear;
+  opacity: 0;
+}
 
 .row-line-1 {
   display: flex;
@@ -265,3 +269,100 @@ html, body {
   color: #666;
   margin-top: 4px;
 }
+
+/* Plan 8: panes wrapper holds the grid + page nav chevrons */
+#panes-wrap {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+#panes-wrap #panes {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Page chevrons */
+.page-chevron {
+  flex: 0 0 auto;
+  width: 28px;
+  background: #1a1a1a;
+  border: none;
+  border-right: 1px solid #2a2a2a;
+  color: #aaa;
+  font-size: 24px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: system-ui, sans-serif;
+  user-select: none;
+  padding: 0;
+}
+.page-chevron.next {
+  border-right: none;
+  border-left: 1px solid #2a2a2a;
+}
+.page-chevron:hover { color: #fff; background: #2a2a2a; }
+.page-chevron.disabled { color: #444; cursor: default; }
+.page-chevron.disabled:hover { color: #444; background: #1a1a1a; }
+.page-chevron.hidden { display: none; }
+
+/* Page indicator overlay (large flash on page change) */
+.page-indicator {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 96px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.92);
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.85);
+  pointer-events: none;
+  z-index: 1000;
+  font-family: system-ui, sans-serif;
+  letter-spacing: 0.05em;
+  user-select: none;
+  animation: cmx-page-indicator-fade 1.2s ease-out forwards;
+}
+@keyframes cmx-page-indicator-fade {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(1.1); }
+  15%  { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  60%  { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* Sidebar dim for sessions not in the grid. Lower opacity than .resumable
+   (0.65) so the two states are clearly distinguishable when both apply. */
+.session-row.hidden-from-grid { opacity: 0.4; }
+.session-row.hidden-from-grid .row-name { font-style: italic; }
+.session-row.hidden-from-grid:hover { opacity: 0.85; }
+
+/* Hover-only "remove from grid" button on each pane */
+.pane .remove-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid #555;
+  border-radius: 3px;
+  color: #aaa;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: system-ui, sans-serif;
+  padding: 0;
+  z-index: 10;
+}
+.pane:hover .remove-btn { opacity: 1; }
+.pane .remove-btn:hover { color: #fff; background: #444; }

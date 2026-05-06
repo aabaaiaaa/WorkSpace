@@ -16,6 +16,7 @@ fn round_trip_preserves_all_fields() {
             default_model: "sonnet".to_string(),
             default_args: vec!["--verbose".to_string(), "--no-color".to_string()],
             default_cwd: Some("C:\\Users\\test\\repos".to_string()),
+            default_auto_grid: "2x2".to_string(),
         };
         settings::save(&s).expect("save");
         let loaded = settings::load().expect("load");
@@ -37,5 +38,6 @@ fn missing_default_cmd_falls_back_to_claude() {
         assert_eq!(loaded.default_model, "opus");
         assert_eq!(loaded.default_args, Vec::<String>::new());
         assert_eq!(loaded.default_cwd, None);
+        assert_eq!(loaded.default_auto_grid, "3x3");
     });
 }

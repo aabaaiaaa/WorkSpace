@@ -28,11 +28,13 @@ pub struct LayoutState {
     pub mode: LayoutMode,
     #[serde(default)]
     pub assignments: Vec<Option<String>>,
+    #[serde(rename = "currentPage", default)]
+    pub current_page: u32,
 }
 
 impl Default for LayoutState {
     fn default() -> Self {
-        Self { mode: LayoutMode::Auto, assignments: Vec::new() }
+        Self { mode: LayoutMode::Auto, assignments: Vec::new(), current_page: 0 }
     }
 }
 
@@ -73,6 +75,7 @@ mod tests {
             let s = load().expect("load");
             assert_eq!(s.mode, LayoutMode::Auto);
             assert!(s.assignments.is_empty());
+            assert_eq!(s.current_page, 0);
         });
     }
 
@@ -87,6 +90,7 @@ mod tests {
                     Some("session-c".to_string()),
                     None,
                 ],
+                current_page: 2,
             };
             save(&s).expect("save");
             let loaded = load().expect("load");
@@ -110,6 +114,7 @@ mod tests {
         let s = LayoutState {
             mode: LayoutMode::Fixed2x2,
             assignments: vec![],
+            current_page: 0,
         };
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains("\"fixed_2x2\""),
