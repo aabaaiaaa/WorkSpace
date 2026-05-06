@@ -593,7 +593,48 @@ function flashPageIndicator(): void {
 }
 
 function renderPageNav(): void {
-  // Implemented in Task 12
+  if (!panesContainer) return;
+  const wrap = panesContainer.parentElement;
+  if (!wrap) return;
+  const prev = wrap.querySelector<HTMLElement>(".page-chevron.prev");
+  const next = wrap.querySelector<HTMLElement>(".page-chevron.next");
+  if (!prev || !next) return;
+  // Wire click handlers exactly once.
+  if (!prev.dataset.pgWired) {
+    prev.dataset.pgWired = "true";
+    // Suppress focus on mousedown so clicking chevrons doesn't steal xterm focus.
+    prev.addEventListener("mousedown", e => e.preventDefault());
+    prev.addEventListener("click", () => {
+      if (state.currentPage > 0) {
+        state.currentPage -= 1;
+        flashPageIndicator();
+        rerender();
+        persistLayout();
+      }
+    });
+  }
+  if (!next.dataset.pgWired) {
+    next.dataset.pgWired = "true";
+    next.addEventListener("mousedown", e => e.preventDefault());
+    next.addEventListener("click", () => {
+      if (state.currentPage < pageCount() - 1) {
+        state.currentPage += 1;
+        flashPageIndicator();
+        rerender();
+        persistLayout();
+      }
+    });
+  }
+  const pages = pageCount();
+  if (pages <= 1) {
+    prev.classList.add("hidden");
+    next.classList.add("hidden");
+  } else {
+    prev.classList.remove("hidden");
+    next.classList.remove("hidden");
+    prev.classList.toggle("disabled", state.currentPage === 0);
+    next.classList.toggle("disabled", state.currentPage === pages - 1);
+  }
 }
 
 function attachRemoveButton(_pane: HTMLElement, _sessionId: string): void {
