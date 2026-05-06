@@ -28,7 +28,7 @@ pub struct LayoutState {
     pub mode: LayoutMode,
     #[serde(default)]
     pub assignments: Vec<Option<String>>,
-    #[serde(default)]
+    #[serde(rename = "currentPage", default)]
     pub current_page: u32,
 }
 

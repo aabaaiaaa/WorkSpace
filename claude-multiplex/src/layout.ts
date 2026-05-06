@@ -60,6 +60,15 @@ export async function hydrateLayoutState(container: HTMLElement): Promise<void> 
   }
   // Validate assignments — drop any that reference unknown sessions.
   state.assignments = state.assignments.map(id => (id && findSession(id) ? id : null));
+  // Plan 8 fix: any session that's known to the frontend but missing from the
+  // loaded assignments (e.g. spawned during hydrateFromBackend, or new since
+  // last save) gets appended so the user sees its pane on first paint.
+  const known = new Set(state.assignments.filter((s): s is string => s !== null));
+  for (const session of getAllSessions()) {
+    if (!known.has(session.sessionId)) {
+      state.assignments.push(session.sessionId);
+    }
+  }
   // Clamp currentPage to valid range.
   if (state.currentPage < 0) state.currentPage = 0;
   if (state.currentPage >= pageCount()) state.currentPage = pageCount() - 1;
@@ -78,12 +87,26 @@ export function currentAssignments(): (string | null)[] {
 export function setLayoutMode(mode: LayoutMode): void {
   if (state.mode === mode) return;
   state.mode = mode;
-  // Resize the assignments array for the new mode.
-  if (mode !== "auto") {
-    const slotCount = slotsForMode(mode);
-    while (state.assignments.length < slotCount) state.assignments.push(null);
-    state.assignments.length = slotCount;
+  // Plan 8: assignments are a flat paginated array — preserve them across
+  // mode changes. Auto compacts (drops nulls); Fixed pads to a page boundary
+  // so slotsOnPage returns full pages with empty slots on the last page.
+  if (mode === "auto") {
+    state.assignments = state.assignments.filter(s => s !== null);
+  } else {
+    const sp = slotsPerPage();
+    const remainder = state.assignments.length % sp;
+    if (remainder > 0) {
+      const padding = sp - remainder;
+      for (let i = 0; i < padding; i++) state.assignments.push(null);
+    }
+    // If we had nothing assigned, the user still expects an empty page worth of slots.
+    if (state.assignments.length === 0) {
+      for (let i = 0; i < sp; i++) state.assignments.push(null);
+    }
   }
+  // Clamp currentPage to the new geometry's page count.
+  if (state.currentPage >= pageCount()) state.currentPage = pageCount() - 1;
+  if (state.currentPage < 0) state.currentPage = 0;
   rerender();
   persistLayout();
 }
@@ -110,15 +133,6 @@ function persistLayout(): void {
     );
     saveTimer = null;
   }, 250);
-}
-
-function slotsForMode(mode: LayoutMode): number {
-  switch (mode) {
-    case "fixed_1x2": return 2;
-    case "fixed_2x2": return 4;
-    case "fixed_3x3": return 9;
-    default: return 0;
-  }
 }
 
 function gridClassForMode(mode: LayoutMode): string {
@@ -364,6 +378,10 @@ async function handleEmptySlotClick(slotIdx: number): Promise<void> {
 export function onSessionAdded(sessionId: string): void {
   // Plan 8: both modes use a flat assignments array. Find first empty slot,
   // or append at the end (auto-grow page count if needed).
+  // Pre-hydrate calls (sessions arriving via hydrateFromBackend before
+  // hydrateLayoutState runs) are no-ops here; hydrateLayoutState will pick
+  // up known sessions and append them after loading layout.json.
+  if (!panesContainer) return;
   if (state.assignments.includes(sessionId)) {
     // Already assigned (e.g., reset_session_state_for_test re-emitted) — no-op.
     rerender();
@@ -554,12 +572,18 @@ window.addEventListener("cmx:settings-changed", () => {
 
 function flashPageIndicator(): void {
   if (!panesContainer) return;
+  // Plan 8 fix: attach to #panes-wrap (parent), not #panes — rerender wipes
+  // panesContainer.innerHTML and would kill the indicator before the animation
+  // can play. CSS already gives #panes-wrap position:relative so absolute
+  // positioning still centers correctly.
+  const wrap = panesContainer.parentElement;
+  if (!wrap) return;
   // Spam-click safety: drop any existing indicator before adding a new one.
-  panesContainer.querySelectorAll(".page-indicator").forEach(el => el.remove());
+  wrap.querySelectorAll(":scope > .page-indicator").forEach(el => el.remove());
   const ind = document.createElement("div");
   ind.className = "page-indicator";
   ind.textContent = `${state.currentPage + 1} / ${pageCount()}`;
-  panesContainer.appendChild(ind);
+  wrap.appendChild(ind);
   // The CSS animation runs once and ends with opacity 0; remove from DOM after the duration.
   window.setTimeout(() => ind.remove(), 1300);
 }
@@ -610,8 +634,9 @@ function renderPageNav(): void {
 }
 
 function attachRemoveButton(pane: HTMLElement, sessionId: string): void {
-  // Don't add to placeholders or empty slots.
-  if (pane.classList.contains("resumable") || pane.classList.contains("empty")) return;
+  // Empty slots (the slot picker) don't get a − button. Resumable panes do —
+  // user shouldn't have to resume just to hide.
+  if (pane.classList.contains("empty")) return;
   // Dedup — element-scoped, since paneEls are re-attached across renders.
   if (pane.querySelector(":scope > .remove-btn")) return;
   const btn = document.createElement("button");
