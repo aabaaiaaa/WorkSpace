@@ -72,6 +72,7 @@ pub fn run() {
                     crate::tray::_last_attention_count_for_test,
                     crate::terminal::open_terminal,
                     crate::terminal::_last_terminal_spawn_for_test,
+                    crate::claude_detect::_force_claude_detection_for_test,
                 ]
             }
             #[cfg(not(feature = "test-utils"))]

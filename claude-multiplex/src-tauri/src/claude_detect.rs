@@ -29,8 +29,39 @@ pub fn parse_version(stdout: &str) -> Option<String> {
     None
 }
 
+/// Test-only override state: `None` = no override, `Some(false)` = force not-found,
+/// `Some(true)` = force found. Set via `_force_claude_detection_for_test`.
+#[cfg(feature = "test-utils")]
+static TEST_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+
+/// Set the detection override used by tests. Pass `None` to clear the override.
+/// Only compiled with the `test-utils` feature.
+#[cfg(feature = "test-utils")]
+#[tauri::command]
+pub fn _force_claude_detection_for_test(found: Option<bool>) {
+    use std::sync::atomic::Ordering;
+    match found {
+        None => TEST_OVERRIDE.store(-1, Ordering::SeqCst),
+        Some(true) => TEST_OVERRIDE.store(1, Ordering::SeqCst),
+        Some(false) => TEST_OVERRIDE.store(0, Ordering::SeqCst),
+    }
+}
+
 #[tauri::command]
 pub fn detect_claude_cli() -> ClaudeDetection {
+    #[cfg(feature = "test-utils")]
+    {
+        use std::sync::atomic::Ordering;
+        match TEST_OVERRIDE.load(Ordering::SeqCst) {
+            0 => return ClaudeDetection { found: false, version: None, path: None },
+            1 => return ClaudeDetection { found: true, version: Some("test".to_string()), path: None },
+            _ => {} // -1: no override, fall through to real detection
+        }
+        // Env-var fallback (for when tests set the env directly on the process).
+        if std::env::var("CMX_TEST_FORCE_CLAUDE_NOT_FOUND").is_ok() {
+            return ClaudeDetection { found: false, version: None, path: None };
+        }
+    }
     let output = Command::new("claude").arg("--version").output();
     match output {
         Ok(o) if o.status.success() => {

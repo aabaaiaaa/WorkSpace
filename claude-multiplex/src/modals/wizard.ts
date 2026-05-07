@@ -28,6 +28,85 @@ function renderStep1Welcome(container: HTMLElement, _state: WizardState): { canP
   return { canProceed: true };
 }
 
+interface ClaudeDetection {
+  found: boolean;
+  version: string | null;
+  path: string | null;
+}
+
+async function renderStep2ClaudeAndHooks(
+  container: HTMLElement,
+  _state: WizardState,
+  setCanProceed: (can: boolean) => void,
+): Promise<{ onAdvance?: () => Promise<void> }> {
+  container.innerHTML = `
+    <h2>Step 2: Detect Claude Code CLI</h2>
+    <div class="wizard-detect-status">Checking…</div>
+    <button class="wizard-recheck" type="button" hidden>Re-check</button>
+    <label class="wizard-hooks-row" hidden>
+      <input type="checkbox" class="wizard-install-hooks" checked />
+      Install hooks (recommended) — lets the app track session state.
+    </label>
+    <div class="wizard-step2-help" hidden>
+      <a class="wizard-claude-install-link" href="https://docs.claude.com/en/docs/claude-code/setup" target="_blank">
+        How to install Claude Code →
+      </a>
+    </div>
+  `;
+
+  const status = container.querySelector(".wizard-detect-status") as HTMLElement;
+  const recheck = container.querySelector(".wizard-recheck") as HTMLButtonElement;
+  const hooksRow = container.querySelector(".wizard-hooks-row") as HTMLElement;
+  const hooksCheckbox = container.querySelector(".wizard-install-hooks") as HTMLInputElement;
+  const help = container.querySelector(".wizard-step2-help") as HTMLElement;
+
+  async function check(): Promise<void> {
+    status.textContent = "Checking…";
+    recheck.hidden = true;
+    hooksRow.hidden = true;
+    help.hidden = true;
+    setCanProceed(false);
+
+    let detection: ClaudeDetection;
+    try {
+      detection = await invoke<ClaudeDetection>("detect_claude_cli");
+    } catch (e) {
+      console.warn("detect_claude_cli failed:", e);
+      detection = { found: false, version: null, path: null };
+    }
+
+    if (detection.found) {
+      const versionStr = detection.version ?? "(unknown version)";
+      const pathStr = detection.path ? ` at <code>${detection.path}</code>` : "";
+      status.innerHTML = `✅ Claude Code <code>${versionStr}</code> detected${pathStr}`;
+      hooksRow.hidden = false;
+      setCanProceed(true);
+    } else {
+      status.innerHTML = `❌ Claude Code CLI not found.`;
+      help.hidden = false;
+      recheck.hidden = false;
+      setCanProceed(false);
+    }
+  }
+
+  recheck.addEventListener("click", () => {
+    void check();
+  });
+  void check();
+
+  return {
+    onAdvance: async () => {
+      if (hooksCheckbox.checked) {
+        try {
+          await invoke("install_hooks");
+        } catch (e) {
+          window.alert(`Installing hooks failed: ${e}. You can install them later from Settings.`);
+        }
+      }
+    },
+  };
+}
+
 export async function openWizardModal(source: WizardSource): Promise<void> {
   return new Promise(resolve => {
     const state: WizardState = { source, currentStep: 1, totalSteps: 6 };
@@ -41,6 +120,7 @@ export async function openWizardModal(source: WizardSource): Promise<void> {
     };
     backdrop = buildBackdrop(modal, close);
     backdrop.classList.add("wizard-backdrop");
+    document.body.appendChild(backdrop);
 
     modal.innerHTML = `
       <div class="wizard-progress">Step <span class="wizard-step-num">1</span> / 6</div>
@@ -78,7 +158,13 @@ export async function openWizardModal(source: WizardSource): Promise<void> {
           setCanProceed(canProceed);
           break;
         }
-        // 2-6 added in subsequent tasks (T15-T19)
+        case 2: {
+          const result = await renderStep2ClaudeAndHooks(stepContainer, state, setCanProceed);
+          pendingOnAdvance = result.onAdvance ?? null;
+          // canProceed is set inside check() via the setCanProceed callback.
+          break;
+        }
+        // 3-6 added in subsequent tasks (T16-T19)
         default:
           stepContainer.textContent = `Step ${n} (placeholder)`;
           setCanProceed(true);

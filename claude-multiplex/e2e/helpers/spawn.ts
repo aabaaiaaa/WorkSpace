@@ -152,6 +152,26 @@ export function resetTestState(): void {
 }
 
 /**
+ * Wait for the app to be ready AND the wizard modal to be open.
+ * Used by wizard e2e specs where the wizard blocks hydration (and thus
+ * #sessions-new-session never appears until the wizard is dismissed).
+ */
+export async function waitForWizardOpen(timeoutMs = 90000): Promise<void> {
+  await browser.waitUntil(
+    async () => {
+      try {
+        const url = await browser.getUrl();
+        return !url.startsWith("about:");
+      } catch {
+        return false;
+      }
+    },
+    { timeout: timeoutMs, timeoutMsg: "expected page to navigate away from about:blank", interval: 250 },
+  );
+  await $(".wizard-modal").waitForExist({ timeout: timeoutMs });
+}
+
+/**
  * Plan 10: trigger the repos panel to re-read list_repos from the backend
  * without a full WebView refresh (which exercises the about:blank cold-start
  * code path and frequently flakes). Requires the Plan 10 __cmxTest namespace.
