@@ -829,6 +829,9 @@ mod tests {
                 default_cwd: None,
                 default_auto_grid: "3x3".to_string(),
                 notify_mode: "unfocused".to_string(),
+                terminal_cmd: "cmd.exe".to_string(),
+                terminal_args: Vec::new(),
+                wizard_completed: false,
             };
             crate::settings::save(&s).expect("save settings");
             assert_eq!(resolve_cmd(""), "fake-claude.exe");

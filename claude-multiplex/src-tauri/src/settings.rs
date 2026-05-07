@@ -24,11 +24,18 @@ pub struct Settings {
     pub default_auto_grid: String,
     #[serde(default = "default_notify_mode")]
     pub notify_mode: String,
+    #[serde(default = "default_terminal_cmd")]
+    pub terminal_cmd: String,
+    #[serde(default)]
+    pub terminal_args: Vec<String>,
+    #[serde(default)]
+    pub wizard_completed: bool,
 }
 
 fn default_cmd_value() -> String { "claude".to_string() }
 fn default_auto_grid_value() -> String { "3x3".to_string() }
 fn default_notify_mode() -> String { "unfocused".to_string() }
+fn default_terminal_cmd() -> String { "cmd.exe".to_string() }
 
 impl Default for Settings {
     fn default() -> Self {
@@ -39,6 +46,9 @@ impl Default for Settings {
             default_cwd: None,
             default_auto_grid: default_auto_grid_value(),
             notify_mode: default_notify_mode(),
+            terminal_cmd: default_terminal_cmd(),
+            terminal_args: Vec::new(),
+            wizard_completed: false,
         }
     }
 }
@@ -97,6 +107,9 @@ mod tests {
                 default_cwd: Some("C:\\test".to_string()),
                 default_auto_grid: "2x2".to_string(),
                 notify_mode: "always".to_string(),
+                terminal_cmd: "wt.exe".to_string(),
+                terminal_args: vec!["-d".to_string(), ".".to_string()],
+                wizard_completed: true,
             };
             save(&s).expect("save");
             let loaded = load().expect("load");
@@ -135,6 +148,20 @@ mod tests {
             std::fs::write(&p, b"{not json").unwrap();
             let s = load().expect("load");
             assert_eq!(s, Settings::default());
+        });
+    }
+
+    #[test]
+    fn pre_plan_11_settings_default_new_fields() {
+        with_tmp_local_appdata(|| {
+            let p = path().unwrap();
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            let json = r#"{"default_cmd":"claude","default_model":"","default_args":[],"default_cwd":null,"default_auto_grid":"3x3","notify_mode":"unfocused"}"#;
+            std::fs::write(&p, json).unwrap();
+            let loaded = load().expect("load");
+            assert_eq!(loaded.terminal_cmd, "cmd.exe");
+            assert_eq!(loaded.terminal_args, Vec::<String>::new());
+            assert_eq!(loaded.wizard_completed, false);
         });
     }
 }
