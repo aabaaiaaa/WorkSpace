@@ -25,7 +25,11 @@ describe("Plan 9 — add_folder backend command populates the panel", () => {
         // @ts-expect-error — __TAURI_INTERNALS__ shape is internal
         return window.__TAURI_INTERNALS__.invoke("add_folder", { path: folder });
       }, tmp);
-      await wait(400);
+      // The panel doesn't auto-refresh on backend state changes; refresh the
+      // WebView so hydrateReposPanel re-reads the entries from list_repos.
+      await browser.refresh();
+      await waitForAppReady();
+      await wait(500);
 
       const rows = await $$("#repos-tree .repo-row");
       expect(rows.length).to.equal(1, "expected 1 repo row after add_folder");
