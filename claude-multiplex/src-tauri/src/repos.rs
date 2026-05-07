@@ -393,6 +393,24 @@ pub fn save_panel_state(state: crate::panel_state::PanelState) -> Result<(), Str
     crate::panel_state::save(&state).map_err(|e| format!("save: {e}"))
 }
 
+#[tauri::command]
+pub fn path_exists(path: String) -> bool {
+    Path::new(&path).exists()
+}
+
+#[tauri::command]
+pub fn open_in_file_explorer(path: String) -> Result<(), String> {
+    let p = Path::new(&path);
+    if !p.exists() {
+        return Err(format!("path does not exist: {}", path));
+    }
+    std::process::Command::new("explorer.exe")
+        .arg(&path)
+        .spawn()
+        .map_err(|e| format!("failed to launch explorer.exe: {e}"))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -672,5 +690,22 @@ mod tests {
             let entries = repos_state::load().unwrap();
             assert_eq!(entries.entries.len(), 1, "scan-sourced entries stay");
         });
+    }
+
+    #[test]
+    fn path_exists_returns_true_for_existing_dir() {
+        let tmp = tempdir().unwrap();
+        assert!(super::path_exists(tmp.path().to_string_lossy().to_string()));
+    }
+
+    #[test]
+    fn path_exists_returns_false_for_missing_dir() {
+        assert!(!super::path_exists("Z:\\nope\\plan10".to_string()));
+    }
+
+    #[test]
+    fn open_in_file_explorer_errors_on_missing_path() {
+        let err = super::open_in_file_explorer("Z:\\nope\\plan10".to_string()).unwrap_err();
+        assert!(err.contains("path does not exist"), "got: {}", err);
     }
 }

@@ -60,6 +60,8 @@ pub fn run() {
                     crate::repos::remove_scan_root,
                     crate::repos::get_panel_state,
                     crate::repos::save_panel_state,
+                    crate::repos::path_exists,
+                    crate::repos::open_in_file_explorer,
                 ]
             }
             #[cfg(not(feature = "test-utils"))]
@@ -91,6 +93,8 @@ pub fn run() {
                     crate::repos::remove_scan_root,
                     crate::repos::get_panel_state,
                     crate::repos::save_panel_state,
+                    crate::repos::path_exists,
+                    crate::repos::open_in_file_explorer,
                 ]
             }
         })
