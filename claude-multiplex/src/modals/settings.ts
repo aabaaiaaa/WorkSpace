@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open as openFolderDialog } from "@tauri-apps/plugin-dialog";
 import { buildBackdrop, parseWhitespaceArgs, escapeHtml } from "./_helpers";
+import { refresh as refreshReposPanel } from "../panels/repos";
 
 interface Settings {
   default_cmd: string;
@@ -8,6 +9,7 @@ interface Settings {
   default_args: string[];
   default_cwd: string | null;
   default_auto_grid: string;
+  notify_mode: string;
 }
 
 export async function openSettingsModal(): Promise<void> {
@@ -16,7 +18,7 @@ export async function openSettingsModal(): Promise<void> {
     settings = await invoke<Settings>("get_settings");
   } catch (e) {
     console.warn("get_settings failed:", e);
-    settings = { default_cmd: "claude", default_model: "", default_args: [], default_cwd: null, default_auto_grid: "3x3" };
+    settings = { default_cmd: "claude", default_model: "", default_args: [], default_cwd: null, default_auto_grid: "3x3", notify_mode: "unfocused" };
   }
 
   const modal = buildModal(settings);
@@ -98,6 +100,11 @@ export async function openSettingsModal(): Promise<void> {
       scanRootsStatus.textContent = summary;
       scanRootsStatus.removeAttribute("hidden");
       await renderScanRoots(scanRootsList);
+      try {
+        await refreshReposPanel();
+      } catch (e) {
+        console.warn("refresh repos panel failed:", e);
+      }
     });
 
     // Cancel
@@ -112,6 +119,7 @@ export async function openSettingsModal(): Promise<void> {
       const modelInput = modal.querySelector("[data-field='model']") as HTMLInputElement;
       const argsInput = modal.querySelector("[data-field='args']") as HTMLInputElement;
       const autoGridSelect = modal.querySelector("[data-field='auto-grid']") as HTMLSelectElement;
+      const notifyModeSelect = modal.querySelector("[data-field='notify-mode']") as HTMLSelectElement;
 
       const updated: Settings = {
         default_cmd: cmdInput.value.trim() || "claude",
@@ -119,6 +127,7 @@ export async function openSettingsModal(): Promise<void> {
         default_args: parseWhitespaceArgs(argsInput.value),
         default_cwd: cwdInput.value.trim() || null,
         default_auto_grid: autoGridSelect.value || "3x3",
+        notify_mode: notifyModeSelect.value || "unfocused",
       };
 
       try {
@@ -186,6 +195,16 @@ function buildModal(settings: Settings): HTMLDivElement {
         <option value="3x3"${settings.default_auto_grid === "3x3" || !["1x2","2x2","3x3"].includes(settings.default_auto_grid) ? " selected" : ""}>3×3 (9 panes/page)</option>
       </select>
       <div class="helper">Auto mode caps each page at this size; further sessions paginate.</div>
+    </div>
+    <div class="section-divider"></div>
+    <div class="section-title">Notifications</div>
+    <div class="field">
+      <label>Notify on attention</label>
+      <select data-field="notify-mode" class="select">
+        <option value="unfocused"${settings.notify_mode === "unfocused" || !["always","unfocused"].includes(settings.notify_mode) ? " selected" : ""}>Only when app is unfocused</option>
+        <option value="always"${settings.notify_mode === "always" ? " selected" : ""}>Always</option>
+      </select>
+      <div class="helper">Fire desktop notifications when Claude needs your input.</div>
     </div>
     <div class="section-divider"></div>
     <div class="section-title">Hooks</div>

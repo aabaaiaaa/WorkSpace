@@ -22,10 +22,13 @@ pub struct Settings {
     pub default_cwd: Option<String>,
     #[serde(default = "default_auto_grid_value")]
     pub default_auto_grid: String,
+    #[serde(default = "default_notify_mode")]
+    pub notify_mode: String,
 }
 
 fn default_cmd_value() -> String { "claude".to_string() }
 fn default_auto_grid_value() -> String { "3x3".to_string() }
+fn default_notify_mode() -> String { "unfocused".to_string() }
 
 impl Default for Settings {
     fn default() -> Self {
@@ -35,6 +38,7 @@ impl Default for Settings {
             default_args: Vec::new(),
             default_cwd: None,
             default_auto_grid: default_auto_grid_value(),
+            notify_mode: default_notify_mode(),
         }
     }
 }
@@ -92,10 +96,34 @@ mod tests {
                 default_args: vec!["--no-color".to_string()],
                 default_cwd: Some("C:\\test".to_string()),
                 default_auto_grid: "2x2".to_string(),
+                notify_mode: "always".to_string(),
             };
             save(&s).expect("save");
             let loaded = load().expect("load");
             assert_eq!(loaded, s);
+        });
+    }
+
+    #[test]
+    fn notify_mode_round_trips() {
+        with_tmp_local_appdata(|| {
+            let mut s = Settings::default();
+            s.notify_mode = "always".to_string();
+            save(&s).expect("save");
+            let loaded = load().expect("load");
+            assert_eq!(loaded.notify_mode, "always");
+        });
+    }
+
+    #[test]
+    fn pre_plan_10_settings_default_to_unfocused() {
+        with_tmp_local_appdata(|| {
+            let p = path().unwrap();
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            let json = r#"{"default_cmd":"claude","default_model":"","default_args":[],"default_cwd":null,"default_auto_grid":"3x3"}"#;
+            std::fs::write(&p, json).unwrap();
+            let loaded = load().expect("load");
+            assert_eq!(loaded.notify_mode, "unfocused");
         });
     }
 

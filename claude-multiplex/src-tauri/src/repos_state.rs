@@ -48,13 +48,28 @@ pub fn load() -> Result<ReposFile> {
         return Ok(ReposFile::default());
     }
     let bytes = std::fs::read(&p)?;
-    match serde_json::from_slice::<ReposFile>(&bytes) {
-        Ok(s) => Ok(s),
+    let mut state: ReposFile = match serde_json::from_slice::<ReposFile>(&bytes) {
+        Ok(s) => s,
         Err(e) => {
             tracing::warn!(path = %p.display(), error = ?e, "repos.json malformed; using empty list");
-            Ok(ReposFile::default())
+            return Ok(ReposFile::default());
+        }
+    };
+    // Plan 10: one-pass `\\?\` prefix migration. Drive-letter extended-length
+    // paths are stripped so cmd.exe can use them as cwd. UNC paths are left.
+    let mut dirty = false;
+    for entry in state.entries.iter_mut() {
+        let stripped = crate::repos::strip_extended_prefix(std::path::Path::new(&entry.path));
+        let stripped_str = stripped.to_string_lossy().to_string();
+        if stripped_str != entry.path {
+            entry.path = stripped_str;
+            dirty = true;
         }
     }
+    if dirty {
+        save(&state)?;
+    }
+    Ok(state)
 }
 
 pub fn save(state: &ReposFile) -> Result<()> {
@@ -118,6 +133,41 @@ mod tests {
             save(&s).expect("save");
             let loaded = load().expect("load");
             assert_eq!(loaded.entries[0].source, RepoSource::Scan { root_id: "root-uuid".to_string() });
+        });
+    }
+
+    #[test]
+    fn load_strips_extended_prefix_and_writes_back() {
+        with_tmp_local_appdata(|| {
+            let p = path().unwrap();
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            let dirty_json = r#"{"entries":[{"id":"u","path":"\\\\?\\C:\\foo","name":"foo","kind":"git","addedAtMs":0,"source":{"type":"manual"}}]}"#;
+            std::fs::write(&p, dirty_json).unwrap();
+
+            let s = load().expect("load");
+            assert_eq!(s.entries[0].path, "C:\\foo");
+
+            let after = std::fs::read_to_string(&p).unwrap();
+            assert!(!after.contains(r"\\?\"), "expected disk to be rewritten without \\\\?\\, got: {}", after);
+
+            let mtime1 = std::fs::metadata(&p).unwrap().modified().unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let _ = load().expect("load again");
+            let mtime2 = std::fs::metadata(&p).unwrap().modified().unwrap();
+            assert_eq!(mtime1, mtime2, "second load should not rewrite the file");
+        });
+    }
+
+    #[test]
+    fn load_keeps_unc_extended_prefix() {
+        with_tmp_local_appdata(|| {
+            let p = path().unwrap();
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            let json = r#"{"entries":[{"id":"u","path":"\\\\?\\UNC\\server\\share\\foo","name":"foo","kind":"folder","addedAtMs":0,"source":{"type":"manual"}}]}"#;
+            std::fs::write(&p, json).unwrap();
+
+            let s = load().expect("load");
+            assert_eq!(s.entries[0].path, r"\\?\UNC\server\share\foo");
         });
     }
 }

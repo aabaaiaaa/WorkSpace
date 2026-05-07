@@ -68,7 +68,7 @@ export async function addSession(payload: SessionAddedPayload): Promise<void> {
     };
     sessions.set(payload.session_id, entry);
     addSessionRow(entry);
-    layout.onSessionAdded(payload.session_id);
+    window.dispatchEvent(new CustomEvent("cmx:session-added", { detail: { sessionId: payload.session_id } }));
     return;
   }
 
@@ -201,11 +201,18 @@ async function mountLiveSession(
       console.log("[session:state]", payload.session_id, e.payload);
       const entry = sessions.get(payload.session_id);
       if (!entry) return;
+      const prevState = entry.lastState;
       entry.lastState = e.payload.state;
       entry.claudeSessionId = e.payload.claude_session_id;
       entry.lastEventAtMs = Date.now();
       updateSessionRow(entry);
       layout.onSessionStateChanged(payload.session_id);
+      // Plan 10: dispatch transition event for notifications + future subscribers.
+      window.dispatchEvent(
+        new CustomEvent("cmx:session-state-transition", {
+          detail: { sessionId: payload.session_id, prevState, newState: e.payload.state },
+        }),
+      );
     },
   );
 
@@ -222,7 +229,7 @@ async function mountLiveSession(
   };
   sessions.set(payload.session_id, entry);
   addSessionRow(entry);
-  layout.onSessionAdded(payload.session_id);
+  window.dispatchEvent(new CustomEvent("cmx:session-added", { detail: { sessionId: payload.session_id } }));
 
   // Tell the backend the frontend listeners are ready. The emitter thread
   // is currently spin-waiting on this flag before it pumps PTY bytes; until
@@ -259,7 +266,7 @@ export async function mountAndResumeSession(sessionId: string): Promise<void> {
     entry.paneEl = paneEl;
     // Plan 7 C3: layout owns pane placement. onSessionAdded triggers reconcile,
     // which appends entry.paneEl to panesContainer in the correct layout slot.
-    layout.onSessionAdded(sessionId);
+    window.dispatchEvent(new CustomEvent("cmx:session-added", { detail: { sessionId } }));
   }
 
   const termHandle = mountTerminal(paneEl);
@@ -339,11 +346,17 @@ export async function mountAndResumeSession(sessionId: string): Promise<void> {
     e => {
       const updated = sessions.get(sessionId);
       if (!updated) return;
+      const prevState = updated.lastState;
       updated.lastState = e.payload.state;
       updated.claudeSessionId = e.payload.claude_session_id;
       updated.lastEventAtMs = Date.now();
       updateSessionRow(updated);
       layout.onSessionStateChanged(sessionId);
+      window.dispatchEvent(
+        new CustomEvent("cmx:session-state-transition", {
+          detail: { sessionId, prevState, newState: e.payload.state },
+        }),
+      );
     },
   );
 
@@ -395,7 +408,7 @@ export function removeSession(sessionId: string): void {
   }
   sessions.delete(sessionId);
   removeSessionRow(sessionId);
-  layout.onSessionRemoved(sessionId);
+  window.dispatchEvent(new CustomEvent("cmx:session-removed", { detail: { sessionId } }));
 
   if (activeSessionId === sessionId) {
     // Switch to most-recently-active surviving session, or null if none left.

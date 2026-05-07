@@ -150,3 +150,15 @@ export function resetTestState(): void {
     }
   } catch { /* ignore */ }
 }
+
+/**
+ * Plan 10: trigger the repos panel to re-read list_repos from the backend
+ * without a full WebView refresh (which exercises the about:blank cold-start
+ * code path and frequently flakes). Requires the Plan 10 __cmxTest namespace.
+ */
+export async function refreshReposPanel(): Promise<void> {
+  await browser.execute(async () => {
+    // @ts-expect-error — __cmxTest is set up by test_api.ts in test builds
+    if (window.__cmxTest) await window.__cmxTest.refreshRepos();
+  });
+}

@@ -95,6 +95,8 @@ export const config: WebdriverIO.Config = {
     const augmentedEnv = {
       ...process.env,
       PATH: [cargoBin, process.env["PATH"] ?? ""].filter(Boolean).join(path.delimiter),
+      // Plan 10: enables window.__cmxTest namespace for e2e specs.
+      VITE_CMX_TEST_API: "1",
     };
 
     try {

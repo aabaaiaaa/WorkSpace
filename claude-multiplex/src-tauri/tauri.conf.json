@@ -33,6 +33,19 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
+    ],
+    "resources": [
+      "icons/tray/tray-empty.png",
+      "icons/tray/tray-1.png",
+      "icons/tray/tray-2.png",
+      "icons/tray/tray-3.png",
+      "icons/tray/tray-4.png",
+      "icons/tray/tray-5.png",
+      "icons/tray/tray-6.png",
+      "icons/tray/tray-7.png",
+      "icons/tray/tray-8.png",
+      "icons/tray/tray-9.png",
+      "icons/tray/tray-9plus.png"
     ]
   }
 }

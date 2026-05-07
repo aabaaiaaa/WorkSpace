@@ -30,11 +30,18 @@ pub struct LayoutState {
     pub assignments: Vec<Option<String>>,
     #[serde(rename = "currentPage", default)]
     pub current_page: u32,
+    #[serde(rename = "hiddenSessions", default)]
+    pub hidden_sessions: Vec<String>,
 }
 
 impl Default for LayoutState {
     fn default() -> Self {
-        Self { mode: LayoutMode::Auto, assignments: Vec::new(), current_page: 0 }
+        Self {
+            mode: LayoutMode::Auto,
+            assignments: Vec::new(),
+            current_page: 0,
+            hidden_sessions: Vec::new(),
+        }
     }
 }
 
@@ -91,6 +98,7 @@ mod tests {
                     None,
                 ],
                 current_page: 2,
+                hidden_sessions: vec![],
             };
             save(&s).expect("save");
             let loaded = load().expect("load");
@@ -115,9 +123,37 @@ mod tests {
             mode: LayoutMode::Fixed2x2,
             assignments: vec![],
             current_page: 0,
+            hidden_sessions: vec![],
         };
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains("\"fixed_2x2\""),
             "expected fixed_2x2 in JSON (must match frontend LayoutMode literal): {}", json);
+    }
+
+    #[test]
+    fn hidden_sessions_round_trips() {
+        with_tmp_local_appdata(|| {
+            let s = LayoutState {
+                mode: LayoutMode::Auto,
+                assignments: vec![Some("a".to_string())],
+                current_page: 0,
+                hidden_sessions: vec!["a".to_string(), "b".to_string()],
+            };
+            save(&s).expect("save");
+            let loaded = load().expect("load");
+            assert_eq!(loaded.hidden_sessions, vec!["a".to_string(), "b".to_string()]);
+        });
+    }
+
+    #[test]
+    fn pre_plan_10_layout_loads_with_empty_hidden_sessions() {
+        with_tmp_local_appdata(|| {
+            let p = path().unwrap();
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            let pre_plan_10 = r#"{"mode":"auto","assignments":[],"currentPage":0}"#;
+            std::fs::write(&p, pre_plan_10).unwrap();
+            let s = load().expect("load");
+            assert!(s.hidden_sessions.is_empty());
+        });
     }
 }

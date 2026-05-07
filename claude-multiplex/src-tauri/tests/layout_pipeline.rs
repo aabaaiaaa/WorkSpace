@@ -20,6 +20,7 @@ fn fixed_with_assignments_round_trips() {
                 Some("session-d".to_string()),
             ],
             current_page: 1,
+            hidden_sessions: vec![],
         };
         layout_state::save(&s).expect("save");
         let loaded = layout_state::load().expect("load");

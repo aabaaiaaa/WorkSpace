@@ -26,10 +26,34 @@ export interface DirEntryView {
 let treeContainer: HTMLElement | null = null;
 let entries: RepoEntryView[] = [];
 let selectedPath: string | null = null;
+// Plan 10: search/filter state.
+let filterText: string = "";
+let expansionPreFilter: Set<string> | null = null;
 
 export async function hydrateReposPanel(container: HTMLElement): Promise<void> {
   treeContainer = container;
   await reloadEntries();
+  await preloadShallowChildren();
+
+  const searchInput = document.getElementById("repos-search") as HTMLInputElement | null;
+  if (searchInput) {
+    searchInput.addEventListener("focus", () => {
+      preloadShallowChildren().catch(err => console.warn("preload failed:", err));
+    });
+    searchInput.addEventListener("input", () => {
+      const next = searchInput.value;
+      if (filterText === "" && next !== "" && expansionPreFilter === null) {
+        expansionPreFilter = new Set(expanded);
+      }
+      if (filterText !== "" && next === "" && expansionPreFilter !== null) {
+        expanded.clear();
+        for (const p of expansionPreFilter) expanded.add(p);
+        expansionPreFilter = null;
+      }
+      filterText = next;
+      renderTree();
+    });
+  }
 }
 
 export function selectedFolder(): { path: string } | null {
@@ -46,11 +70,67 @@ async function reloadEntries(): Promise<void> {
   renderTree();
 }
 
+async function preloadShallowChildren(): Promise<void> {
+  const promises = entries.map(async entry => {
+    if (subdirCache.has(entry.path)) return;
+    if (!entry.exists) return;
+    try {
+      const children = await invoke<DirEntryView[]>("list_subdirs", { path: entry.path });
+      subdirCache.set(entry.path, children);
+    } catch {
+      // Don't poison the cache on errors.
+    }
+  });
+  await Promise.all(promises);
+}
+
+function matchesFilter(text: string): boolean {
+  if (filterText === "") return true;
+  return text.toLowerCase().includes(filterText.toLowerCase());
+}
+
+function entryMatchesFilter(entry: RepoEntryView): boolean {
+  if (matchesFilter(entry.name) || matchesFilter(entry.path)) return true;
+  const children = subdirCache.get(entry.path) ?? [];
+  return children.some(c => matchesFilter(c.name) || matchesFilter(c.path));
+}
+
 function renderTree(): void {
   if (!treeContainer) return;
   treeContainer.innerHTML = "";
   for (const entry of entries) {
-    treeContainer.appendChild(buildRepoRow(entry));
+    if (filterText !== "" && !entryMatchesFilter(entry)) continue;
+    const rowEl = buildRepoRow(entry);
+    treeContainer.appendChild(rowEl);
+
+    // Plan 10: under filter, auto-add any repo whose pre-loaded child matches
+    // to the expanded set so children render below.
+    if (filterText !== "") {
+      const children = subdirCache.get(entry.path) ?? [];
+      const childMatches = children.some(c => matchesFilter(c.name) || matchesFilter(c.path));
+      if (childMatches) expanded.add(entry.path);
+    }
+
+    // Re-attach children DOM if expanded. innerHTML="" wiped them, so this
+    // must be idempotent across renderTree calls — not gated on toggleExpand.
+    if (expanded.has(entry.path)) {
+      const allChildren = subdirCache.get(entry.path) ?? [];
+      // Under filter, only show children that match (or are under a matching parent).
+      // If the parent name/path itself matches, show all its children.
+      const parentMatches = filterText !== "" && (matchesFilter(entry.name) || matchesFilter(entry.path));
+      const children = filterText === "" || parentMatches
+        ? allChildren
+        : allChildren.filter(c => matchesFilter(c.name) || matchesFilter(c.path));
+      const headerEl = rowEl.querySelector<HTMLElement>(".repo-row-header");
+      const chev = headerEl?.querySelector<HTMLElement>(".row-chevron");
+      if (chev) chev.textContent = "▾";
+      const childrenEl = document.createElement("div");
+      childrenEl.className = "children";
+      for (const c of children) {
+        childrenEl.appendChild(buildDirRow(c));
+      }
+      rowEl.appendChild(childrenEl);
+    }
   }
   applySelectionClasses();
   refreshNewSessionButton();
@@ -87,6 +167,30 @@ function buildRepoRow(entry: RepoEntryView): HTMLDivElement {
   sub.className = "row-path";
   sub.textContent = entry.path;
   row.appendChild(sub);
+
+  // Plan 10: Open in File Explorer (hover button left of the remove button).
+  const openBtn = document.createElement("button");
+  openBtn.className = "open-explorer-btn";
+  openBtn.type = "button";
+  openBtn.textContent = "↗";
+  openBtn.title = "Open in File Explorer";
+  openBtn.tabIndex = -1;
+  openBtn.addEventListener("mousedown", e => e.preventDefault());
+  openBtn.addEventListener("click", async e => {
+    e.stopPropagation();
+    try {
+      const exists = await invoke<boolean>("path_exists", { path: entry.path });
+      if (!exists) {
+        notifyMissingPath(entry.path);
+        await refresh();
+        return;
+      }
+      await invoke("open_in_file_explorer", { path: entry.path });
+    } catch (err) {
+      console.warn("open_in_file_explorer failed:", err);
+    }
+  });
+  row.appendChild(openBtn);
 
   // Hover − to remove the entry from the list (does not delete from disk).
   const removeBtn = document.createElement("button");
@@ -154,6 +258,7 @@ function escapeHtml(s: string): string {
 
 export async function refresh(): Promise<void> {
   await reloadEntries();
+  await preloadShallowChildren();
 }
 
 // Tracks expanded paths so a re-render preserves expansion state.
@@ -244,16 +349,44 @@ export function wirePanelButtons(buttons: PanelButtons, onSpawn: (cwd: string) =
     try {
       const picked = await openFolderDialog({ directory: true });
       if (typeof picked !== "string") return;
+      // Evict any stale shallow-children cache for this path so a re-add
+      // (after a remove) reflects the current disk contents.
+      subdirCache.delete(picked);
+      expanded.delete(picked);
       await invoke("add_folder", { path: picked });
     } catch (e) {
       console.warn("add_folder failed:", e);
     }
     await reloadEntries();
+    await preloadShallowChildren();
   });
 
-  buttons.newSessionBtn.addEventListener("click", () => {
+  buttons.newSessionBtn.addEventListener("click", async () => {
     const sel = selectedFolder();
     if (!sel) return;
+    try {
+      const exists = await invoke<boolean>("path_exists", { path: sel.path });
+      if (!exists) {
+        notifyMissingPath(sel.path);
+        await refresh();
+        return;
+      }
+    } catch (err) {
+      console.warn("path_exists check failed:", err);
+      return;
+    }
     onSpawn(sel.path);
   });
+}
+
+function notifyMissingPath(missingPath: string): void {
+  const wrap = document.getElementById("panes-wrap");
+  if (!wrap) return;
+  // Spam-click safety.
+  wrap.querySelectorAll(":scope > .repos-toast").forEach(el => el.remove());
+  const toast = document.createElement("div");
+  toast.className = "repos-toast";
+  toast.textContent = `Folder no longer exists — refreshing\n${missingPath}`;
+  wrap.appendChild(toast);
+  window.setTimeout(() => toast.remove(), 2000);
 }

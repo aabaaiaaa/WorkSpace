@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { resetTestState, writeTestSettings, waitForAppReady } from "../helpers/spawn";
+import { resetTestState, writeTestSettings, waitForAppReady, refreshReposPanel } from "../helpers/spawn";
 
 void browser;
 
@@ -25,11 +25,9 @@ describe("Plan 9 — add_folder backend command populates the panel", () => {
         // @ts-expect-error — __TAURI_INTERNALS__ shape is internal
         return window.__TAURI_INTERNALS__.invoke("add_folder", { path: folder });
       }, tmp);
-      // The panel doesn't auto-refresh on backend state changes; refresh the
-      // WebView so hydrateReposPanel re-reads the entries from list_repos.
-      await browser.refresh();
-      await waitForAppReady();
-      await wait(500);
+      // Plan 10: refresh the panel via __cmxTest hook (no full WebView reload).
+      await refreshReposPanel();
+      await wait(200);
 
       const rows = await $$("#repos-tree .repo-row");
       expect(rows.length).to.equal(1, "expected 1 repo row after add_folder");
