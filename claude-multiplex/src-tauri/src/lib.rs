@@ -7,6 +7,7 @@ pub mod repos_state;
 mod scan_roots_state;
 mod panel_state;
 mod repos;
+mod tray;
 pub mod lifecycle;
 pub mod paths;
 pub mod persistence;
@@ -62,6 +63,8 @@ pub fn run() {
                     crate::repos::save_panel_state,
                     crate::repos::path_exists,
                     crate::repos::open_in_file_explorer,
+                    crate::tray::set_attention_count,
+                    crate::tray::_last_attention_count_for_test,
                 ]
             }
             #[cfg(not(feature = "test-utils"))]
@@ -95,6 +98,7 @@ pub fn run() {
                     crate::repos::save_panel_state,
                     crate::repos::path_exists,
                     crate::repos::open_in_file_explorer,
+                    crate::tray::set_attention_count,
                 ]
             }
         })
@@ -184,6 +188,11 @@ pub fn run() {
                     Err(e) => tracing::error!(error = ?e, "hook_server FAILED to start"),
                 }
             });
+
+            // Plan 10: initialize the system tray.
+            if let Err(e) = crate::tray::init(&app.handle()) {
+                tracing::warn!(error = ?e, "tray init failed");
+            }
 
             Ok(())
         })
