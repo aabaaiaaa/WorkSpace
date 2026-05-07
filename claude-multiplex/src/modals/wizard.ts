@@ -107,6 +107,63 @@ async function renderStep2ClaudeAndHooks(
   };
 }
 
+async function renderStep3StarterFolder(
+  container: HTMLElement,
+  _state: WizardState,
+  setCanProceed: (can: boolean) => void,
+): Promise<void> {
+  container.innerHTML = `
+    <h2>Step 3: Add a starting folder</h2>
+    <p>Add or scan a folder to populate the repos panel. You can skip this and add folders later.</p>
+    <div class="wizard-step3-actions">
+      <button type="button" class="wizard-add-folder">Add folder…</button>
+      <button type="button" class="wizard-scan-folder">Scan folder…</button>
+    </div>
+    <div class="wizard-repo-count">0 repos detected</div>
+  `;
+
+  const countEl = container.querySelector(".wizard-repo-count") as HTMLElement;
+  async function refreshCount(): Promise<void> {
+    try {
+      const repos = await invoke<unknown[]>("list_repos");
+      countEl.textContent = `${repos.length} repo${repos.length === 1 ? "" : "s"} detected`;
+    } catch (e) {
+      console.warn("list_repos failed:", e);
+    }
+  }
+  await refreshCount();
+
+  const addBtn = container.querySelector(".wizard-add-folder") as HTMLButtonElement;
+  const scanBtn = container.querySelector(".wizard-scan-folder") as HTMLButtonElement;
+
+  // Reuse the existing Tauri dialog plugin.
+  const { open: openDialog } = await import("@tauri-apps/plugin-dialog");
+
+  addBtn.addEventListener("click", async () => {
+    const picked = await openDialog({ directory: true });
+    if (typeof picked !== "string") return;
+    try {
+      await invoke("add_folder", { path: picked });
+      await refreshCount();
+    } catch (e) {
+      console.warn("add_folder failed:", e);
+    }
+  });
+
+  scanBtn.addEventListener("click", async () => {
+    const picked = await openDialog({ directory: true });
+    if (typeof picked !== "string") return;
+    try {
+      await invoke("scan_for_repos", { rootPath: picked });
+      await refreshCount();
+    } catch (e) {
+      console.warn("scan_for_repos failed:", e);
+    }
+  });
+
+  setCanProceed(true); // Always skippable.
+}
+
 export async function openWizardModal(source: WizardSource): Promise<void> {
   return new Promise(resolve => {
     const state: WizardState = { source, currentStep: 1, totalSteps: 6 };
@@ -164,7 +221,11 @@ export async function openWizardModal(source: WizardSource): Promise<void> {
           // canProceed is set inside check() via the setCanProceed callback.
           break;
         }
-        // 3-6 added in subsequent tasks (T16-T19)
+        case 3: {
+          await renderStep3StarterFolder(stepContainer, state, setCanProceed);
+          break;
+        }
+        // 4-6 added in subsequent tasks (T17-T19)
         default:
           stepContainer.textContent = `Step ${n} (placeholder)`;
           setCanProceed(true);
