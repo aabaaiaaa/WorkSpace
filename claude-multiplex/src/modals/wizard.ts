@@ -164,6 +164,77 @@ async function renderStep3StarterFolder(
   setCanProceed(true); // Always skippable.
 }
 
+interface WizardSettings {
+  default_model: string;
+  default_auto_grid: string;
+  notify_mode: string;
+}
+
+async function renderStep4Settings(
+  container: HTMLElement,
+  _state: WizardState,
+  setCanProceed: (can: boolean) => void,
+): Promise<void> {
+  let current: WizardSettings;
+  try {
+    current = await invoke<WizardSettings>("get_settings");
+  } catch (e) {
+    console.warn("get_settings failed:", e);
+    current = { default_model: "", default_auto_grid: "3x3", notify_mode: "unfocused" };
+  }
+
+  container.innerHTML = `
+    <h2>Step 4: Defaults</h2>
+    <label class="wizard-row">
+      <span>Default model</span>
+      <select class="wizard-default-model">
+        <option value="">(use Claude's default)</option>
+        <option value="opus">opus</option>
+        <option value="sonnet">sonnet</option>
+        <option value="haiku">haiku</option>
+      </select>
+    </label>
+    <label class="wizard-row">
+      <span>Default Auto-grid layout</span>
+      <select class="wizard-default-auto-grid">
+        <option value="2x2">2×2 (4 panes)</option>
+        <option value="3x3">3×3 (9 panes)</option>
+      </select>
+    </label>
+    <label class="wizard-row">
+      <span>Notification mode</span>
+      <select class="wizard-notify-mode">
+        <option value="unfocused">When app is unfocused</option>
+        <option value="always">Always</option>
+      </select>
+    </label>
+  `;
+
+  const modelSel = container.querySelector(".wizard-default-model") as HTMLSelectElement;
+  const gridSel = container.querySelector(".wizard-default-auto-grid") as HTMLSelectElement;
+  const notifySel = container.querySelector(".wizard-notify-mode") as HTMLSelectElement;
+  modelSel.value = current.default_model;
+  gridSel.value = current.default_auto_grid;
+  notifySel.value = current.notify_mode;
+
+  async function commit(): Promise<void> {
+    try {
+      const fresh = await invoke<Record<string, unknown>>("get_settings");
+      fresh.default_model = modelSel.value;
+      fresh.default_auto_grid = gridSel.value;
+      fresh.notify_mode = notifySel.value;
+      await invoke("save_settings", { settings: fresh });
+    } catch (e) {
+      console.warn("save_settings failed:", e);
+    }
+  }
+  modelSel.addEventListener("change", () => void commit());
+  gridSel.addEventListener("change", () => void commit());
+  notifySel.addEventListener("change", () => void commit());
+
+  setCanProceed(true);
+}
+
 export async function openWizardModal(source: WizardSource): Promise<void> {
   return new Promise(resolve => {
     const state: WizardState = { source, currentStep: 1, totalSteps: 6 };
@@ -225,7 +296,11 @@ export async function openWizardModal(source: WizardSource): Promise<void> {
           await renderStep3StarterFolder(stepContainer, state, setCanProceed);
           break;
         }
-        // 4-6 added in subsequent tasks (T17-T19)
+        case 4: {
+          await renderStep4Settings(stepContainer, state, setCanProceed);
+          break;
+        }
+        // 5-6 added in subsequent tasks (T18-T19)
         default:
           stepContainer.textContent = `Step ${n} (placeholder)`;
           setCanProceed(true);

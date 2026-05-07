@@ -314,3 +314,16 @@
 .wizard-cancel {
   margin-right: auto;
 }
+.wizard-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0;
+}
+.wizard-row > span {
+  flex: 0 0 180px;
+}
+.wizard-row > select,
+.wizard-row > input {
+  flex: 1;
+}
