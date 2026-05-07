@@ -343,6 +343,55 @@ function buildDirRow(entry: DirEntryView): HTMLDivElement {
     e.stopPropagation();
   });
   row.appendChild(header);
+
+  // Plan 11: hover affordances on dir rows — same as repo rows, minus the
+  // remove button (sub-folders aren't entries in repos.json).
+  const openBtn = document.createElement("button");
+  openBtn.className = "open-explorer-btn";
+  openBtn.type = "button";
+  openBtn.textContent = "↗";
+  openBtn.title = "Open in File Explorer";
+  openBtn.tabIndex = -1;
+  openBtn.addEventListener("mousedown", e => e.preventDefault());
+  openBtn.addEventListener("click", async e => {
+    e.stopPropagation();
+    try {
+      const exists = await invoke<boolean>("path_exists", { path: entry.path });
+      if (!exists) {
+        notifyMissingPath(entry.path);
+        await refresh();
+        return;
+      }
+      await invoke("open_in_file_explorer", { path: entry.path });
+    } catch (err) {
+      console.warn("open_in_file_explorer failed:", err);
+    }
+  });
+  row.appendChild(openBtn);
+
+  const termBtn = document.createElement("button");
+  termBtn.className = "open-terminal-btn";
+  termBtn.type = "button";
+  termBtn.textContent = "⌨";
+  termBtn.title = "Open terminal here";
+  termBtn.tabIndex = -1;
+  termBtn.addEventListener("mousedown", e => e.preventDefault());
+  termBtn.addEventListener("click", async e => {
+    e.stopPropagation();
+    try {
+      const exists = await invoke<boolean>("path_exists", { path: entry.path });
+      if (!exists) {
+        notifyMissingPath(entry.path);
+        await refresh();
+        return;
+      }
+      await invoke("open_terminal", { path: entry.path });
+    } catch (err) {
+      console.warn("open_terminal failed:", err);
+    }
+  });
+  row.appendChild(termBtn);
+
   return row;
 }
 
