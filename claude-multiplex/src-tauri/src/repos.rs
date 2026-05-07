@@ -54,7 +54,9 @@ fn is_pruned(entry: &DirEntry) -> bool {
     PRUNED_DIRS.iter().any(|p| *p == name)
 }
 
-use crate::repos_state::{self, RepoEntry, RepoKind, RepoSource, ReposFile};
+use crate::repos_state::{self, RepoEntry, RepoKind, RepoSource};
+#[cfg(test)]
+use crate::repos_state::ReposFile;
 use serde::Serialize;
 
 /// Wire-shape for `list_repos`: same as `RepoEntry` plus a runtime `exists` bit.
@@ -188,7 +190,9 @@ pub fn list_subdirs(path: String) -> Result<Vec<DirEntryView>, String> {
     Ok(out)
 }
 
-use crate::scan_roots_state::{self, ScanRoot, ScanRootsFile};
+use crate::scan_roots_state::{self, ScanRoot};
+#[cfg(test)]
+use crate::scan_roots_state::ScanRootsFile;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ScanResult {
