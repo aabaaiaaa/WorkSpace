@@ -337,9 +337,20 @@ export function wirePanelButtons(buttons: PanelButtons, onSpawn: (cwd: string) =
     await reloadEntries();
   });
 
-  buttons.newSessionBtn.addEventListener("click", () => {
+  buttons.newSessionBtn.addEventListener("click", async () => {
     const sel = selectedFolder();
     if (!sel) return;
+    try {
+      const exists = await invoke<boolean>("path_exists", { path: sel.path });
+      if (!exists) {
+        notifyMissingPath(sel.path);
+        await refresh();
+        return;
+      }
+    } catch (err) {
+      console.warn("path_exists check failed:", err);
+      return;
+    }
     onSpawn(sel.path);
   });
 }
