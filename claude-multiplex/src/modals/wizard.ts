@@ -19,6 +19,15 @@ async function setWizardCompleted(value: boolean): Promise<void> {
   }
 }
 
+function renderStep1Welcome(container: HTMLElement, _state: WizardState): { canProceed: boolean } {
+  container.innerHTML = `
+    <h2>Welcome to claude-multiplex</h2>
+    <p>This quick wizard helps you set up the app.</p>
+    <p>You can run it again any time from Settings.</p>
+  `;
+  return { canProceed: true };
+}
+
 export async function openWizardModal(source: WizardSource): Promise<void> {
   return new Promise(resolve => {
     const state: WizardState = { source, currentStep: 1, totalSteps: 6 };
@@ -63,9 +72,17 @@ export async function openWizardModal(source: WizardSource): Promise<void> {
       pendingOnAdvance = null;
       setCanProceed(false);
 
-      // Subsequent tasks (T14-T19) replace each placeholder with the real step.
-      stepContainer.textContent = `Step ${n} (placeholder)`;
-      setCanProceed(true);
+      switch (n) {
+        case 1: {
+          const { canProceed } = renderStep1Welcome(stepContainer, state);
+          setCanProceed(canProceed);
+          break;
+        }
+        // 2-6 added in subsequent tasks (T15-T19)
+        default:
+          stepContainer.textContent = `Step ${n} (placeholder)`;
+          setCanProceed(true);
+      }
 
       nextBtn.textContent = n === state.totalSteps ? "Finish" : "Next";
     }
