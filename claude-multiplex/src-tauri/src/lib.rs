@@ -18,6 +18,7 @@ pub mod scrollback;
 pub mod settings;
 pub mod settings_patcher;
 pub mod state_store;
+pub mod terminal;
 pub mod test_utils;
 pub mod tracing_init;
 
@@ -69,6 +70,8 @@ pub fn run() {
                     crate::repos::open_in_file_explorer,
                     crate::tray::set_attention_count,
                     crate::tray::_last_attention_count_for_test,
+                    crate::terminal::open_terminal,
+                    crate::terminal::_last_terminal_spawn_for_test,
                 ]
             }
             #[cfg(not(feature = "test-utils"))]
@@ -105,6 +108,7 @@ pub fn run() {
                     crate::repos::path_exists,
                     crate::repos::open_in_file_explorer,
                     crate::tray::set_attention_count,
+                    crate::terminal::open_terminal,
                 ]
             }
         })
