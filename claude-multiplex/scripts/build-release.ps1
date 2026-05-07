@@ -1,0 +1,37 @@
+#!/usr/bin/env pwsh
+# Build a portable .zip release of claude-multiplex.
+# Run from claude-multiplex/ root.
+
+$ErrorActionPreference = "Stop"
+
+# Read version from tauri.conf.json (no jq dep — use ConvertFrom-Json).
+$tauriConf = Get-Content -Raw "src-tauri/tauri.conf.json" | ConvertFrom-Json
+$version = $tauriConf.version
+
+Write-Host "Building claude-multiplex v$version (release)..."
+
+# 1. Frontend bundle.
+npm run build
+if ($LASTEXITCODE -ne 0) { throw "npm run build failed" }
+
+# 2. Cargo release build.
+cargo tauri build --release
+if ($LASTEXITCODE -ne 0) { throw "cargo tauri build failed" }
+
+# 3. Stage the release dir at repo-root/dist-release/...
+$stageDir = "../dist-release/claude-multiplex-v$version-windows-x64"
+if (Test-Path $stageDir) { Remove-Item -Recurse -Force $stageDir }
+New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+
+Copy-Item "src-tauri/target/release/claude-multiplex.exe" "$stageDir/claude-multiplex.exe"
+Copy-Item "../LICENSE" "$stageDir/LICENSE"
+Copy-Item "../docs/release-readme.md" "$stageDir/README.md"
+
+# 4. Zip.
+$zipPath = "$stageDir.zip"
+if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+Compress-Archive -Path "$stageDir/*" -DestinationPath $zipPath
+
+Write-Host ""
+Write-Host "Release artifact: $zipPath"
+Get-Item $zipPath | Format-List Name, Length, LastWriteTime
