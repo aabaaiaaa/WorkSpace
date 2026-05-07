@@ -26,10 +26,34 @@ export interface DirEntryView {
 let treeContainer: HTMLElement | null = null;
 let entries: RepoEntryView[] = [];
 let selectedPath: string | null = null;
+// Plan 10: search/filter state.
+let filterText: string = "";
+let expansionPreFilter: Set<string> | null = null;
 
 export async function hydrateReposPanel(container: HTMLElement): Promise<void> {
   treeContainer = container;
   await reloadEntries();
+  await preloadShallowChildren();
+
+  const searchInput = document.getElementById("repos-search") as HTMLInputElement | null;
+  if (searchInput) {
+    searchInput.addEventListener("focus", () => {
+      preloadShallowChildren().catch(err => console.warn("preload failed:", err));
+    });
+    searchInput.addEventListener("input", () => {
+      const next = searchInput.value;
+      if (filterText === "" && next !== "" && expansionPreFilter === null) {
+        expansionPreFilter = new Set(expanded);
+      }
+      if (filterText !== "" && next === "" && expansionPreFilter !== null) {
+        expanded.clear();
+        for (const p of expansionPreFilter) expanded.add(p);
+        expansionPreFilter = null;
+      }
+      filterText = next;
+      renderTree();
+    });
+  }
 }
 
 export function selectedFolder(): { path: string } | null {
@@ -46,11 +70,48 @@ async function reloadEntries(): Promise<void> {
   renderTree();
 }
 
+async function preloadShallowChildren(): Promise<void> {
+  const promises = entries.map(async entry => {
+    if (subdirCache.has(entry.path)) return;
+    if (!entry.exists) return;
+    try {
+      const children = await invoke<DirEntryView[]>("list_subdirs", { path: entry.path });
+      subdirCache.set(entry.path, children);
+    } catch {
+      // Don't poison the cache on errors.
+    }
+  });
+  await Promise.all(promises);
+}
+
+function matchesFilter(text: string): boolean {
+  if (filterText === "") return true;
+  return text.toLowerCase().includes(filterText.toLowerCase());
+}
+
+function entryMatchesFilter(entry: RepoEntryView): boolean {
+  if (matchesFilter(entry.name) || matchesFilter(entry.path)) return true;
+  const children = subdirCache.get(entry.path) ?? [];
+  return children.some(c => matchesFilter(c.name) || matchesFilter(c.path));
+}
+
 function renderTree(): void {
   if (!treeContainer) return;
   treeContainer.innerHTML = "";
   for (const entry of entries) {
+    if (filterText !== "" && !entryMatchesFilter(entry)) continue;
     treeContainer.appendChild(buildRepoRow(entry));
+    // Plan 10: under filter, auto-expand any repo whose pre-loaded child matches.
+    if (filterText !== "") {
+      const children = subdirCache.get(entry.path) ?? [];
+      const childMatches = children.some(c => matchesFilter(c.name) || matchesFilter(c.path));
+      if (childMatches && !expanded.has(entry.path)) {
+        const headerEl = treeContainer.lastElementChild?.querySelector<HTMLElement>(".repo-row-header");
+        if (headerEl) {
+          toggleExpand(entry.path, headerEl).catch(err => console.warn(err));
+        }
+      }
+    }
   }
   applySelectionClasses();
   refreshNewSessionButton();
@@ -154,6 +215,7 @@ function escapeHtml(s: string): string {
 
 export async function refresh(): Promise<void> {
   await reloadEntries();
+  await preloadShallowChildren();
 }
 
 // Tracks expanded paths so a re-render preserves expansion state.

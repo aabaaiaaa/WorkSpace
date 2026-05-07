@@ -546,3 +546,23 @@ html, body {
   80%  { opacity: 1; }
   100% { opacity: 0; }
 }
+
+/* Plan 10: repos panel search bar */
+.panel-search {
+  padding: 4px 6px;
+  border-bottom: 1px solid #2f2f2f;
+}
+.panel-search input[type="search"] {
+  width: 100%;
+  background: #1a1a1a;
+  color: #ddd;
+  border: 1px solid #444;
+  border-radius: 3px;
+  padding: 3px 6px;
+  font-size: 11px;
+  box-sizing: border-box;
+}
+.panel-search input[type="search"]:focus {
+  outline: none;
+  border-color: #5fa;
+}
