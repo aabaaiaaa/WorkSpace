@@ -10,6 +10,9 @@ interface Settings {
   default_cwd: string | null;
   default_auto_grid: string;
   notify_mode: string;
+  terminal_cmd: string;
+  terminal_args: string[];
+  wizard_completed: boolean;
 }
 
 export async function openSettingsModal(): Promise<void> {
@@ -18,13 +21,23 @@ export async function openSettingsModal(): Promise<void> {
     settings = await invoke<Settings>("get_settings");
   } catch (e) {
     console.warn("get_settings failed:", e);
-    settings = { default_cmd: "claude", default_model: "", default_args: [], default_cwd: null, default_auto_grid: "3x3", notify_mode: "unfocused" };
+    settings = {
+      default_cmd: "claude",
+      default_model: "",
+      default_args: [],
+      default_cwd: null,
+      default_auto_grid: "3x3",
+      notify_mode: "unfocused",
+      terminal_cmd: "cmd.exe",
+      terminal_args: [],
+      wizard_completed: false,
+    };
   }
 
   const modal = buildModal(settings);
   let backdrop: HTMLDivElement;
 
-  return new Promise<void>((resolve) => {
+  return new Promise<void>(async (resolve) => {
     const close = () => {
       backdrop.remove();
       resolve();
@@ -111,6 +124,23 @@ export async function openSettingsModal(): Promise<void> {
     const cancelBtn = modal.querySelector("button.cancel") as HTMLButtonElement;
     cancelBtn.addEventListener("click", close);
 
+    // Wizard button (Task 13 wires this up)
+    const wizardBtn = modal.querySelector("#run-wizard-btn") as HTMLButtonElement;
+    wizardBtn.addEventListener("click", () => {
+      // Plan 11 Task 13 wires this up.
+      console.warn("wizard not wired yet");
+    });
+
+    // Version footer
+    try {
+      const info = await invoke<{ version: string; sha: string; build_date: string }>("get_app_info");
+      const footer = modal.querySelector("#version-footer") as HTMLElement;
+      footer.textContent = `claude-multiplex v${info.version} (${info.sha} / ${info.build_date})`;
+    } catch (e) {
+      console.warn("get_app_info failed:", e);
+      // Leave the placeholder text in place.
+    }
+
     // Save
     const saveBtn = modal.querySelector("button.primary") as HTMLButtonElement;
     const errorEl = modal.querySelector(".modal-error") as HTMLElement;
@@ -120,6 +150,8 @@ export async function openSettingsModal(): Promise<void> {
       const argsInput = modal.querySelector("[data-field='args']") as HTMLInputElement;
       const autoGridSelect = modal.querySelector("[data-field='auto-grid']") as HTMLSelectElement;
       const notifyModeSelect = modal.querySelector("[data-field='notify-mode']") as HTMLSelectElement;
+      const terminalCmdInput = modal.querySelector("#terminal-cmd") as HTMLInputElement;
+      const terminalArgsInput = modal.querySelector("#terminal-args") as HTMLInputElement;
 
       const updated: Settings = {
         default_cmd: cmdInput.value.trim() || "claude",
@@ -128,6 +160,9 @@ export async function openSettingsModal(): Promise<void> {
         default_cwd: cwdInput.value.trim() || null,
         default_auto_grid: autoGridSelect.value || "3x3",
         notify_mode: notifyModeSelect.value || "unfocused",
+        terminal_cmd: terminalCmdInput.value.trim() || "cmd.exe",
+        terminal_args: parseWhitespaceArgs(terminalArgsInput.value),
+        wizard_completed: settings.wizard_completed,
       };
 
       try {
@@ -200,6 +235,17 @@ function buildModal(settings: Settings): HTMLDivElement {
         <input type="text" data-field="args" value="${escapeHtml(settings.default_args.join(" "))}" placeholder="e.g., --no-color" />
         <div class="helper">Whitespace-split. Applied to every new session.</div>
       </div>
+      <label class="settings-row">
+        <span>Terminal cmd</span>
+        <input id="terminal-cmd" type="text" placeholder="cmd.exe" value="${escapeHtml(settings.terminal_cmd)}" />
+      </label>
+      <label class="settings-row">
+        <span>Terminal args</span>
+        <input id="terminal-args" type="text" placeholder="(empty)" value="${escapeHtml(settings.terminal_args.join(" "))}" />
+      </label>
+      <div class="settings-help">
+        cmd.exe and pwsh.exe open at the selected path automatically. For Windows Terminal, use <code>wt.exe</code> with args <code>-d .</code>
+      </div>
       <div class="field">
         <label>Default working directory</label>
         <div class="field-row">
@@ -215,6 +261,10 @@ function buildModal(settings: Settings): HTMLDivElement {
         <button data-action="uninstall-hooks">Uninstall</button>
       </div>
     </details>
+    <div class="settings-row">
+      <button id="run-wizard-btn" type="button">Run setup wizard…</button>
+    </div>
+    <div class="settings-version-footer" id="version-footer">claude-multiplex …</div>
     <div class="section-divider"></div>
     <div class="section-title">Scan roots <button class="refresh-all" type="button">Refresh all</button></div>
     <div class="scan-roots-status" hidden></div>
