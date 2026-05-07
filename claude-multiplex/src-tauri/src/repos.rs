@@ -74,14 +74,24 @@ pub struct RepoEntryView {
 
 fn to_view(e: &RepoEntry) -> RepoEntryView {
     let display_path = strip_extended_prefix(Path::new(&e.path)).to_string_lossy().to_string();
+    let exists = Path::new(&e.path).exists();
+    // Plan 10: re-evaluate kind on every view. The persisted entry's `kind`
+    // is treated as a hint; the live result is what the panel renders.
+    let live_kind = if exists && Path::new(&e.path).join(".git").exists() {
+        RepoKind::Git
+    } else if exists {
+        RepoKind::Folder
+    } else {
+        e.kind
+    };
     RepoEntryView {
         id: e.id.clone(),
         path: display_path,
         name: e.name.clone(),
-        kind: e.kind,
+        kind: live_kind,
         added_at_ms: e.added_at_ms,
         source: e.source.clone(),
-        exists: Path::new(&e.path).exists(),
+        exists,
     }
 }
 
@@ -521,6 +531,23 @@ mod tests {
             std::fs::create_dir_all(tmp.path().join(".git")).unwrap();
             let view = super::add_folder(tmp.path().to_string_lossy().to_string()).expect("ok");
             assert_eq!(view.kind, RepoKind::Git);
+        });
+    }
+
+    #[test]
+    fn to_view_returns_live_kind_when_dot_git_appears_after_save() {
+        with_tmp_local_appdata(|| {
+            let tmp = tempdir().unwrap();
+            // Add as a plain folder (no .git yet).
+            let view = super::add_folder(tmp.path().to_string_lossy().to_string()).expect("ok");
+            assert_eq!(view.kind, RepoKind::Folder);
+
+            // git init the folder out-of-band.
+            std::fs::create_dir_all(tmp.path().join(".git")).unwrap();
+
+            // list_repos should report kind: Git now.
+            let listed = super::list_repos().expect("ok");
+            assert_eq!(listed[0].kind, RepoKind::Git);
         });
     }
 
