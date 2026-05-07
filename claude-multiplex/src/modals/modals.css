@@ -224,6 +224,16 @@
 }
 .section-title .refresh-all:hover { color: #fff; background: #222; }
 .scan-roots-list { font-size: 12px; }
+.scan-roots-status {
+  font-size: 11px;
+  color: #5fa;
+  background: #1a2a22;
+  border: 1px solid #2a4a3a;
+  border-radius: 3px;
+  padding: 4px 8px;
+  margin: 6px 0;
+}
+.scan-roots-status[hidden] { display: none; }
 .scan-root-row {
   display: flex;
   gap: 8px;

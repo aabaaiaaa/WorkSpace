@@ -75,12 +75,28 @@ export async function openSettingsModal(): Promise<void> {
     const scanRootsList = modal.querySelector(".scan-roots-list") as HTMLElement;
     const refreshAllBtn = modal.querySelector(".refresh-all") as HTMLButtonElement;
     renderScanRoots(scanRootsList);
+    const scanRootsStatus = modal.querySelector(".scan-roots-status") as HTMLElement;
     refreshAllBtn.addEventListener("click", async () => {
+      let summary: string;
       try {
-        await invoke("refresh_all_scan_roots");
+        const result = await invoke<{ perRoot: { added: number; skippedDuplicates: number; missing: boolean }[] }>(
+          "refresh_all_scan_roots",
+        );
+        const totalRoots = result.perRoot.length;
+        const addedSum = result.perRoot.reduce((n, r) => n + r.added, 0);
+        const skippedSum = result.perRoot.reduce((n, r) => n + r.skippedDuplicates, 0);
+        const missingCount = result.perRoot.filter(r => r.missing).length;
+        const parts = [`refreshed ${totalRoots} root${totalRoots === 1 ? "" : "s"}`];
+        if (addedSum > 0) parts.push(`+${addedSum} added`);
+        if (skippedSum > 0) parts.push(`${skippedSum} duplicate${skippedSum === 1 ? "" : "s"} skipped`);
+        if (missingCount > 0) parts.push(`${missingCount} missing`);
+        summary = parts.join(" · ");
       } catch (e) {
         console.warn("refresh_all_scan_roots failed:", e);
+        summary = `failed: ${e}`;
       }
+      scanRootsStatus.textContent = summary;
+      scanRootsStatus.removeAttribute("hidden");
       await renderScanRoots(scanRootsList);
     });
 
@@ -180,6 +196,7 @@ function buildModal(settings: Settings): HTMLDivElement {
     </div>
     <div class="section-divider"></div>
     <div class="section-title">Scan roots <button class="refresh-all" type="button">Refresh all</button></div>
+    <div class="scan-roots-status" hidden></div>
     <div class="scan-roots-list">…</div>
     <div class="modal-error"></div>
     <div class="actions">

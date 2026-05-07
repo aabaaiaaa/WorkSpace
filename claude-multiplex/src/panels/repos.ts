@@ -137,7 +137,15 @@ function cssEscape(s: string): string {
 function refreshNewSessionButton(): void {
   const btn = document.getElementById("repos-new-session") as HTMLButtonElement | null;
   if (!btn) return;
-  btn.disabled = selectedPath === null;
+  if (selectedPath === null) {
+    btn.disabled = true;
+    return;
+  }
+  // Disable when the selection is a known repo entry whose path no longer
+  // exists on disk. (Sub-folder rows aren't tracked in `entries`; assume
+  // they're under an existing repo and let spawn surface any error.)
+  const matched = entries.find(e => e.path === selectedPath);
+  btn.disabled = matched ? !matched.exists : false;
 }
 
 function escapeHtml(s: string): string {
