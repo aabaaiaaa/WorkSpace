@@ -22,7 +22,7 @@ export async function openSettingsModal(): Promise<void> {
   const modal = buildModal(settings);
   let backdrop: HTMLDivElement;
 
-  return new Promise<void>(resolve => {
+  return new Promise<void>((resolve) => {
     const close = () => {
       backdrop.remove();
       resolve();
@@ -69,6 +69,35 @@ export async function openSettingsModal(): Promise<void> {
       }
       await refreshHooksStatus(hooksStatusEl);
       window.dispatchEvent(new CustomEvent("cmx:hooks-status-changed"));
+    });
+
+    // Scan roots
+    const scanRootsList = modal.querySelector(".scan-roots-list") as HTMLElement;
+    const refreshAllBtn = modal.querySelector(".refresh-all") as HTMLButtonElement;
+    renderScanRoots(scanRootsList);
+    const scanRootsStatus = modal.querySelector(".scan-roots-status") as HTMLElement;
+    refreshAllBtn.addEventListener("click", async () => {
+      let summary: string;
+      try {
+        const result = await invoke<{ perRoot: { added: number; skippedDuplicates: number; missing: boolean }[] }>(
+          "refresh_all_scan_roots",
+        );
+        const totalRoots = result.perRoot.length;
+        const addedSum = result.perRoot.reduce((n, r) => n + r.added, 0);
+        const skippedSum = result.perRoot.reduce((n, r) => n + r.skippedDuplicates, 0);
+        const missingCount = result.perRoot.filter(r => r.missing).length;
+        const parts = [`refreshed ${totalRoots} root${totalRoots === 1 ? "" : "s"}`];
+        if (addedSum > 0) parts.push(`+${addedSum} added`);
+        if (skippedSum > 0) parts.push(`${skippedSum} duplicate${skippedSum === 1 ? "" : "s"} skipped`);
+        if (missingCount > 0) parts.push(`${missingCount} missing`);
+        summary = parts.join(" · ");
+      } catch (e) {
+        console.warn("refresh_all_scan_roots failed:", e);
+        summary = `failed: ${e}`;
+      }
+      scanRootsStatus.textContent = summary;
+      scanRootsStatus.removeAttribute("hidden");
+      await renderScanRoots(scanRootsList);
     });
 
     // Cancel
@@ -165,6 +194,10 @@ function buildModal(settings: Settings): HTMLDivElement {
       <button data-action="install-hooks">Install</button>
       <button data-action="uninstall-hooks">Uninstall</button>
     </div>
+    <div class="section-divider"></div>
+    <div class="section-title">Scan roots <button class="refresh-all" type="button">Refresh all</button></div>
+    <div class="scan-roots-status" hidden></div>
+    <div class="scan-roots-list">…</div>
     <div class="modal-error"></div>
     <div class="actions">
       <button class="cancel">Cancel</button>
@@ -174,3 +207,43 @@ function buildModal(settings: Settings): HTMLDivElement {
   return modal;
 }
 
+interface ScanRootView {
+  id: string;
+  path: string;
+  lastScannedAtMs: number;
+  exists: boolean;
+}
+
+async function renderScanRoots(container: HTMLElement): Promise<void> {
+  let roots: ScanRootView[];
+  try {
+    roots = await invoke<ScanRootView[]>("list_scan_roots");
+  } catch (e) {
+    console.warn("list_scan_roots failed:", e);
+    roots = [];
+  }
+  if (roots.length === 0) {
+    container.innerHTML = `<div class="helper">No scan roots yet. Use "Scan folder…" in the Repos panel.</div>`;
+    return;
+  }
+  container.innerHTML = "";
+  for (const r of roots) {
+    const row = document.createElement("div");
+    row.className = "scan-root-row";
+    row.innerHTML = `
+      <span class="scan-root-path${r.exists ? "" : " missing"}">${escapeHtml(r.path)}</span>
+      <span class="scan-root-time">${new Date(r.lastScannedAtMs).toLocaleString()}</span>
+      <button class="scan-root-remove" type="button" title="Remove from list">×</button>
+    `;
+    const removeBtn = row.querySelector(".scan-root-remove") as HTMLButtonElement;
+    removeBtn.addEventListener("click", async () => {
+      try {
+        await invoke("remove_scan_root", { id: r.id });
+      } catch (e) {
+        console.warn("remove_scan_root failed:", e);
+      }
+      await renderScanRoots(container);
+    });
+    container.appendChild(row);
+  }
+}

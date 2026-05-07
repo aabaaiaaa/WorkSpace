@@ -13,6 +13,8 @@ import { openNewSessionModal } from "./modals/new_session";
 import { openSettingsModal } from "./modals/settings";
 import * as layout from "./layout";
 import type { LayoutMode } from "./layout";
+import * as reposPanel from "./panels/repos";
+import { hydrateResizeHandles } from "./panels/resize_handles";
 
 let unlistenAdded: UnlistenFn | null = null;
 let unlistenRemoved: UnlistenFn | null = null;
@@ -75,6 +77,44 @@ window.addEventListener("DOMContentLoaded", async () => {
   await hydrateFromBackend();
   hydrateSidebar();
 
+  // Plan 9: hydrate repos panel.
+  const reposTree = document.getElementById("repos-tree");
+  if (reposTree) await reposPanel.hydrateReposPanel(reposTree);
+
+  const reposScanBtn = document.getElementById("repos-scan") as HTMLButtonElement | null;
+  const reposAddBtn = document.getElementById("repos-add") as HTMLButtonElement | null;
+  const reposNewBtn = document.getElementById("repos-new-session") as HTMLButtonElement | null;
+  if (reposScanBtn && reposAddBtn && reposNewBtn) {
+    reposPanel.wirePanelButtons(
+      { scanBtn: reposScanBtn, addBtn: reposAddBtn, newSessionBtn: reposNewBtn },
+      async cwd => {
+        try {
+          let settings: { default_args?: string[]; default_model?: string };
+          try {
+            settings = await invoke<{ default_args: string[]; default_model: string }>("get_settings");
+          } catch {
+            settings = { default_args: [], default_model: "" };
+          }
+          const args: string[] = [];
+          if (settings.default_model) args.push("--model", settings.default_model);
+          if (settings.default_args) args.push(...settings.default_args);
+          await invoke<string>("spawn_pty", {
+            cmd: "",
+            args,
+            cwd,
+            env: [],
+            cols: 80,
+            rows: 24,
+          });
+        } catch (e) {
+          console.warn("spawn_pty failed:", e);
+        }
+      },
+    );
+  }
+
+  await hydrateResizeHandles();
+
   // Plan 6: hydrate layout state and reconcile panes.
   await layout.hydrateLayoutState(panes);
 
@@ -93,8 +133,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   setActiveSession(null);
 
   // Top-bar wiring.
-  const newSessionBtn = document.getElementById("new-session") as HTMLButtonElement;
-  newSessionBtn.addEventListener("click", () => {
+  const sessionsNewBtn = document.getElementById("sessions-new-session") as HTMLButtonElement;
+  sessionsNewBtn.addEventListener("click", () => {
     openNewSessionModal().catch(e => console.warn("openNewSessionModal failed:", e));
   });
 

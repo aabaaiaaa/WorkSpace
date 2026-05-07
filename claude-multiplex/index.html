@@ -8,9 +8,8 @@
   </head>
   <body>
     <div id="bar">
-      <button id="new-session" class="primary">＋ New Session</button>
-      <span class="spacer"></span>
       <span id="hooks-label" class="hooks-label hidden"></span>
+      <span class="spacer"></span>
       <select id="layout-mode">
         <option value="auto">Layout: Auto</option>
         <option value="fixed_1x2">Layout: 1×2</option>
@@ -21,9 +20,27 @@
     </div>
     <div id="layout">
       <div id="sidebar">
-        <div class="sidebar-header">SESSIONS</div>
-        <div id="session-list"></div>
+        <div id="repos-panel" class="side-panel">
+          <div class="panel-header">
+            <span class="panel-title">REPOS</span>
+            <button id="repos-new-session" class="primary panel-new-session" disabled>＋ New Session</button>
+          </div>
+          <div class="panel-actions">
+            <button id="repos-scan" class="secondary">Scan folder…</button>
+            <button id="repos-add" class="secondary">Add folder…</button>
+          </div>
+          <div id="repos-tree" class="repo-tree"></div>
+        </div>
+        <div class="resize-handle vertical" id="resize-vertical"></div>
+        <div id="sessions-panel" class="side-panel">
+          <div class="panel-header">
+            <span class="panel-title">SESSIONS</span>
+            <button id="sessions-new-session" class="primary panel-new-session">＋ New Session</button>
+          </div>
+          <div id="session-list"></div>
+        </div>
       </div>
+      <div class="resize-handle horizontal" id="resize-horizontal"></div>
       <div id="panes-wrap">
         <button class="page-chevron prev hidden" type="button" tabindex="-1">‹</button>
         <div id="panes"></div>

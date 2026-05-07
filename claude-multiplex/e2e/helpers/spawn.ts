@@ -19,6 +19,18 @@ export function persistenceDir(): string {
   return path.join(localAppDataDir(), "ClaudeMultiplex", "sessions");
 }
 
+export function reposPath(): string {
+  return path.join(localAppDataDir(), "ClaudeMultiplex", "repos.json");
+}
+
+export function scanRootsPath(): string {
+  return path.join(localAppDataDir(), "ClaudeMultiplex", "scan_roots.json");
+}
+
+export function panelStatePath(): string {
+  return path.join(localAppDataDir(), "ClaudeMultiplex", "panel_state.json");
+}
+
 /**
  * Write settings.json with default_cmd + default_args. The backend's
  * spawn_pty resolves an empty cmd from settings.default_cmd, and the New
@@ -44,8 +56,8 @@ export function writeTestSettings(opts: {
 
 /**
  * Wait for the WebView2 to navigate away from about:blank and for the
- * Plan 6 top-bar #new-session button to be in the DOM. This is the
- * canonical "app is up" signal for e2e tests.
+ * sessions-panel `+ New Session` button to be in the DOM (Plan 9 relocated
+ * the button from the top bar). This is the canonical "app is up" signal.
  *
  * Default timeout is 90s — WebView2 cold-start in tauri-driver is highly
  * variable; on a busy machine subsequent specs can take well over 60s
@@ -63,7 +75,7 @@ export async function waitForAppReady(timeoutMs = 90000): Promise<void> {
     },
     { timeout: timeoutMs, timeoutMsg: "expected page to navigate away from about:blank", interval: 250 },
   );
-  await $("#new-session").waitForExist({ timeout: timeoutMs });
+  await $("#sessions-new-session").waitForExist({ timeout: timeoutMs });
 }
 
 /**
@@ -78,7 +90,7 @@ export async function waitForAppReady(timeoutMs = 90000): Promise<void> {
  *                  and leave this empty; only use it when tests need per-spawn variation.
  */
 export async function spawnSession(cwd: string, extraArgs?: string): Promise<void> {
-  await $("#new-session").click();
+  await $("#sessions-new-session").click();
   const modal = await $(".modal.new-session-modal");
   await modal.waitForExist({ timeout: 10000 });
 
@@ -124,6 +136,9 @@ export async function closeSessionRowAt(idx: number): Promise<void> {
 export function resetTestState(): void {
   try { fs.unlinkSync(settingsPath()); } catch { /* ignore */ }
   try { fs.unlinkSync(layoutPath()); } catch { /* ignore */ }
+  try { fs.unlinkSync(reposPath()); } catch { /* ignore */ }
+  try { fs.unlinkSync(scanRootsPath()); } catch { /* ignore */ }
+  try { fs.unlinkSync(panelStatePath()); } catch { /* ignore */ }
   try {
     const dir = persistenceDir();
     if (fs.existsSync(dir)) {

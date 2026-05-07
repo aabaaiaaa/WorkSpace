@@ -7,7 +7,7 @@ describe("New Session modal", () => {
     await waitForAppReady();
 
     // Click + New Session.
-    await $("#new-session").click();
+    await $("#sessions-new-session").click();
     const modal = await $(".modal.new-session-modal");
     await modal.waitForExist({ timeout: 5000 });
 

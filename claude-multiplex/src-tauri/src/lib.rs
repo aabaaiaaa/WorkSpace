@@ -3,6 +3,10 @@ pub mod dispatch;
 pub mod hook_server;
 pub mod job_object;
 pub mod layout_state;
+pub mod repos_state;
+mod scan_roots_state;
+mod panel_state;
+mod repos;
 pub mod lifecycle;
 pub mod paths;
 pub mod persistence;
@@ -45,6 +49,16 @@ pub fn run() {
                     commands::get_layout_state,
                     commands::save_layout_state,
                     commands::reset_session_state_for_test,
+                    crate::repos::list_repos,
+                    crate::repos::add_folder,
+                    crate::repos::remove_repo,
+                    crate::repos::list_subdirs,
+                    crate::repos::scan_for_repos,
+                    crate::repos::list_scan_roots,
+                    crate::repos::refresh_all_scan_roots,
+                    crate::repos::remove_scan_root,
+                    crate::repos::get_panel_state,
+                    crate::repos::save_panel_state,
                 ]
             }
             #[cfg(not(feature = "test-utils"))]
@@ -66,6 +80,16 @@ pub fn run() {
                     commands::save_settings,
                     commands::get_layout_state,
                     commands::save_layout_state,
+                    crate::repos::list_repos,
+                    crate::repos::add_folder,
+                    crate::repos::remove_repo,
+                    crate::repos::list_subdirs,
+                    crate::repos::scan_for_repos,
+                    crate::repos::list_scan_roots,
+                    crate::repos::refresh_all_scan_roots,
+                    crate::repos::remove_scan_root,
+                    crate::repos::get_panel_state,
+                    crate::repos::save_panel_state,
                 ]
             }
         })
