@@ -21,6 +21,7 @@ fn fixed_with_assignments_round_trips() {
             ],
             current_page: 1,
             hidden_sessions: vec![],
+            sidebar_collapsed: false,
         };
         layout_state::save(&s).expect("save");
         let loaded = layout_state::load().expect("load");
