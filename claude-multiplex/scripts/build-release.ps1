@@ -14,9 +14,10 @@ Write-Host "Building claude-multiplex v$version (release)..."
 npm run build
 if ($LASTEXITCODE -ne 0) { throw "npm run build failed" }
 
-# 2. Cargo release build.
-cargo tauri build --release
-if ($LASTEXITCODE -ne 0) { throw "cargo tauri build failed" }
+# 2. Tauri release build (release is default in Tauri 2; --no-bundle skips
+#    the NSIS/MSI installers since we only ship the portable .exe).
+npx tauri build --no-bundle
+if ($LASTEXITCODE -ne 0) { throw "tauri build failed" }
 
 # 3. Stage the release dir at repo-root/dist-release/...
 $stageDir = "../dist-release/claude-multiplex-v$version-windows-x64"
