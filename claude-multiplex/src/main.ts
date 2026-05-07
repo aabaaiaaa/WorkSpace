@@ -118,6 +118,10 @@ window.addEventListener("DOMContentLoaded", async () => {
   // Plan 6: hydrate layout state and reconcile panes.
   await layout.hydrateLayoutState(panes);
 
+  // Plan 10: notifications + tray badge.
+  const { hydrateNotifications } = await import("./notifications");
+  await hydrateNotifications();
+
   // Resumable rows dispatch this event when body-clicked. mountAndResumeSession
   // creates the xterm/pane/listeners and invokes the backend resume_session.
   window.addEventListener("cmx:resume-row-clicked", (e: Event) => {

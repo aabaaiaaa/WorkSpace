@@ -201,11 +201,18 @@ async function mountLiveSession(
       console.log("[session:state]", payload.session_id, e.payload);
       const entry = sessions.get(payload.session_id);
       if (!entry) return;
+      const prevState = entry.lastState;
       entry.lastState = e.payload.state;
       entry.claudeSessionId = e.payload.claude_session_id;
       entry.lastEventAtMs = Date.now();
       updateSessionRow(entry);
       layout.onSessionStateChanged(payload.session_id);
+      // Plan 10: dispatch transition event for notifications + future subscribers.
+      window.dispatchEvent(
+        new CustomEvent("cmx:session-state-transition", {
+          detail: { sessionId: payload.session_id, prevState, newState: e.payload.state },
+        }),
+      );
     },
   );
 
@@ -339,11 +346,17 @@ export async function mountAndResumeSession(sessionId: string): Promise<void> {
     e => {
       const updated = sessions.get(sessionId);
       if (!updated) return;
+      const prevState = updated.lastState;
       updated.lastState = e.payload.state;
       updated.claudeSessionId = e.payload.claude_session_id;
       updated.lastEventAtMs = Date.now();
       updateSessionRow(updated);
       layout.onSessionStateChanged(sessionId);
+      window.dispatchEvent(
+        new CustomEvent("cmx:session-state-transition", {
+          detail: { sessionId, prevState, newState: e.payload.state },
+        }),
+      );
     },
   );
 
