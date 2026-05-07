@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { resetTestState, writeTestSettings, waitForAppReady } from "../helpers/spawn";
+import { resetTestState, writeTestSettings, waitForAppReady, refreshReposPanel } from "../helpers/spawn";
 
 void browser;
 
@@ -24,9 +24,8 @@ describe("Plan 9 — Repos panel + New Session is disabled until a folder is sel
         // @ts-expect-error
         return window.__TAURI_INTERNALS__.invoke("add_folder", { path: folder });
       }, tmp);
-      await browser.refresh();
-      await waitForAppReady();
-      await wait(500);
+      await refreshReposPanel();
+      await wait(200);
 
       // Still disabled until the user actually selects.
       const btn2 = await $("#repos-new-session");

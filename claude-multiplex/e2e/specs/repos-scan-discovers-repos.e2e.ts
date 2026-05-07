@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { resetTestState, writeTestSettings, waitForAppReady } from "../helpers/spawn";
+import { resetTestState, writeTestSettings, waitForAppReady, refreshReposPanel } from "../helpers/spawn";
 
 void browser;
 
@@ -31,10 +31,9 @@ describe("Plan 9 — scan_for_repos discovers git repos and skips pruned dirs", 
       const added = (result as { added: unknown[] }).added.length;
       expect(added).to.equal(2);
 
-      // Refresh so hydrateReposPanel re-reads list_repos.
-      await browser.refresh();
-      await waitForAppReady();
-      await wait(500);
+      // Plan 10: refresh via __cmxTest hook.
+      await refreshReposPanel();
+      await wait(200);
 
       const rows = await $$("#repos-tree .repo-row");
       expect(rows.length).to.equal(2);
