@@ -192,6 +192,29 @@ function buildRepoRow(entry: RepoEntryView): HTMLDivElement {
   });
   row.appendChild(openBtn);
 
+  const termBtn = document.createElement("button");
+  termBtn.className = "open-terminal-btn";
+  termBtn.type = "button";
+  termBtn.textContent = "⌨";
+  termBtn.title = "Open terminal here";
+  termBtn.tabIndex = -1;
+  termBtn.addEventListener("mousedown", e => e.preventDefault());
+  termBtn.addEventListener("click", async e => {
+    e.stopPropagation();
+    try {
+      const exists = await invoke<boolean>("path_exists", { path: entry.path });
+      if (!exists) {
+        notifyMissingPath(entry.path);
+        await refresh();
+        return;
+      }
+      await invoke("open_terminal", { path: entry.path });
+    } catch (err) {
+      console.warn("open_terminal failed:", err);
+    }
+  });
+  row.appendChild(termBtn);
+
   // Hover − to remove the entry from the list (does not delete from disk).
   const removeBtn = document.createElement("button");
   removeBtn.className = "remove-btn";
