@@ -1,4 +1,5 @@
 pub mod app_info;
+pub mod claude_detect;
 pub mod commands;
 pub mod dispatch;
 pub mod hook_server;
@@ -36,6 +37,7 @@ pub fn run() {
             {
                 tauri::generate_handler![
                     crate::app_info::get_app_info,
+                    crate::claude_detect::detect_claude_cli,
                     commands::spawn_pty,
                     commands::pty_write,
                     commands::pty_resize,
@@ -73,6 +75,7 @@ pub fn run() {
             {
                 tauri::generate_handler![
                     crate::app_info::get_app_info,
+                    crate::claude_detect::detect_claude_cli,
                     commands::spawn_pty,
                     commands::pty_write,
                     commands::pty_resize,
