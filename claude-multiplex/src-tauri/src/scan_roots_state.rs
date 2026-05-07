@@ -30,13 +30,27 @@ pub fn load() -> Result<ScanRootsFile> {
         return Ok(ScanRootsFile::default());
     }
     let bytes = std::fs::read(&p)?;
-    match serde_json::from_slice::<ScanRootsFile>(&bytes) {
-        Ok(s) => Ok(s),
+    let mut state: ScanRootsFile = match serde_json::from_slice::<ScanRootsFile>(&bytes) {
+        Ok(s) => s,
         Err(e) => {
             tracing::warn!(path = %p.display(), error = ?e, "scan_roots.json malformed; using empty list");
-            Ok(ScanRootsFile::default())
+            return Ok(ScanRootsFile::default());
+        }
+    };
+    // Plan 10: one-pass `\\?\` prefix migration (same as repos_state).
+    let mut dirty = false;
+    for root in state.roots.iter_mut() {
+        let stripped = crate::repos::strip_extended_prefix(std::path::Path::new(&root.path));
+        let stripped_str = stripped.to_string_lossy().to_string();
+        if stripped_str != root.path {
+            root.path = stripped_str;
+            dirty = true;
         }
     }
+    if dirty {
+        save(&state)?;
+    }
+    Ok(state)
 }
 
 pub fn save(state: &ScanRootsFile) -> Result<()> {
@@ -72,6 +86,22 @@ mod tests {
             save(&s).expect("save");
             let loaded = load().expect("load");
             assert_eq!(loaded, s);
+        });
+    }
+
+    #[test]
+    fn load_strips_extended_prefix_and_writes_back() {
+        with_tmp_local_appdata(|| {
+            let p = path().unwrap();
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            let dirty_json = r#"{"roots":[{"id":"u","path":"\\\\?\\C:\\foo","lastScannedAtMs":0}]}"#;
+            std::fs::write(&p, dirty_json).unwrap();
+
+            let s = load().expect("load");
+            assert_eq!(s.roots[0].path, "C:\\foo");
+
+            let after = std::fs::read_to_string(&p).unwrap();
+            assert!(!after.contains(r"\\?\"), "expected disk to be rewritten without \\\\?\\, got: {}", after);
         });
     }
 }

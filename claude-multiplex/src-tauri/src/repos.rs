@@ -103,7 +103,7 @@ fn detect_kind(path: &Path) -> RepoKind {
 /// `cmd.exe` rejects those as UNC paths and falls back to %SystemRoot%, so we
 /// strip the prefix for normal drive-letter paths. `\\?\UNC\server\share\...`
 /// must keep its prefix because the path really is UNC.
-fn strip_extended_prefix(path: &Path) -> PathBuf {
+pub fn strip_extended_prefix(path: &Path) -> PathBuf {
     let s = path.to_string_lossy();
     if let Some(rest) = s.strip_prefix(r"\\?\") {
         if !rest.starts_with("UNC\\") {
