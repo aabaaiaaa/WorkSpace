@@ -257,3 +257,16 @@ export function wirePanelButtons(buttons: PanelButtons, onSpawn: (cwd: string) =
     onSpawn(sel.path);
   });
 }
+
+function notifyMissingPath(missingPath: string): void {
+  const wrap = document.getElementById("panes-wrap");
+  if (!wrap) return;
+  // Spam-click safety.
+  wrap.querySelectorAll(":scope > .repos-toast").forEach(el => el.remove());
+  const toast = document.createElement("div");
+  toast.className = "repos-toast";
+  toast.textContent = `Folder no longer exists — refreshing\n${missingPath}`;
+  wrap.appendChild(toast);
+  window.setTimeout(() => toast.remove(), 2000);
+}
+void notifyMissingPath;

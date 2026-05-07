@@ -521,3 +521,28 @@ html, body {
   border-right: 1px solid #181818;
 }
 .resize-handle.horizontal:hover { background: #5fa; }
+
+/* Plan 10: missing-path toast in the panes area */
+.repos-toast {
+  position: absolute;
+  bottom: 16px;
+  right: 16px;
+  background: rgba(60, 30, 30, 0.95);
+  color: #fff;
+  border: 1px solid #c33;
+  border-radius: 4px;
+  padding: 8px 12px;
+  font-size: 12px;
+  white-space: pre-line;
+  max-width: 480px;
+  word-break: break-all;
+  pointer-events: none;
+  z-index: 1100;
+  animation: cmx-repos-toast-fade 2s ease-out forwards;
+}
+@keyframes cmx-repos-toast-fade {
+  0%   { opacity: 0; transform: translateY(8px); }
+  10%  { opacity: 1; transform: translateY(0); }
+  80%  { opacity: 1; }
+  100% { opacity: 0; }
+}
