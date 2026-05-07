@@ -79,6 +79,17 @@ export async function hydrateLayoutState(container: HTMLElement): Promise<void> 
   // before assignments existed (so they all flagged hidden-from-grid). Refresh
   // now that assignments are populated.
   refreshSidebarHiddenState();
+  // Plan 10 stage 1: subscribe to session events. Direct calls from sessions.ts
+  // still happen too — the listeners are idempotent (the assignment-check guards).
+  window.addEventListener("cmx:session-added", e => {
+    const { sessionId } = (e as CustomEvent<{ sessionId: string }>).detail;
+    if (state.assignments.includes(sessionId)) return;
+    onSessionAdded(sessionId);
+  });
+  window.addEventListener("cmx:session-removed", e => {
+    const { sessionId } = (e as CustomEvent<{ sessionId: string }>).detail;
+    onSessionRemoved(sessionId);
+  });
   hydrating = false;
 }
 
