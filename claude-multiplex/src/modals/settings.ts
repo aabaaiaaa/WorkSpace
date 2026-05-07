@@ -165,27 +165,9 @@ function buildModal(settings: Settings): HTMLDivElement {
   modal.innerHTML = `
     <h4>Settings</h4>
     <div class="field">
-      <label>Default cmd</label>
-      <input type="text" data-field="cmd" value="${escapeHtml(settings.default_cmd)}" />
-      <div class="helper">Production users: <code>claude</code>. Tests can override (e.g., <code>cmd.exe</code>).</div>
-    </div>
-    <div class="field">
       <label>Default model</label>
       <input type="text" data-field="model" value="${escapeHtml(settings.default_model)}" placeholder="opus / sonnet / haiku / (empty)" />
       <div class="helper">Adds <code>--model &lt;value&gt;</code> to every new session. Empty = no override.</div>
-    </div>
-    <div class="field">
-      <label>Default additional args</label>
-      <input type="text" data-field="args" value="${escapeHtml(settings.default_args.join(" "))}" placeholder="e.g., --no-color" />
-      <div class="helper">Whitespace-split. Applied to every new session.</div>
-    </div>
-    <div class="field">
-      <label>Default working directory</label>
-      <div class="field-row">
-        <input type="text" data-field="cwd" value="${escapeHtml(settings.default_cwd ?? "")}" />
-        <button class="browse">Browse…</button>
-      </div>
-      <div class="helper">Pre-fills the New Session modal's cwd field.</div>
     </div>
     <div class="field">
       <label>Default Auto grid (max per page)</label>
@@ -206,13 +188,33 @@ function buildModal(settings: Settings): HTMLDivElement {
       </select>
       <div class="helper">Fire desktop notifications when Claude needs your input.</div>
     </div>
-    <div class="section-divider"></div>
-    <div class="section-title">Hooks</div>
-    <div class="hooks-status" data-status="missing">…</div>
-    <div class="hooks-actions">
-      <button data-action="install-hooks">Install</button>
-      <button data-action="uninstall-hooks">Uninstall</button>
-    </div>
+    <details class="advanced">
+      <summary>Advanced</summary>
+      <div class="field">
+        <label>Default cmd</label>
+        <input type="text" data-field="cmd" value="${escapeHtml(settings.default_cmd)}" />
+        <div class="helper">Production users: <code>claude</code>. Tests can override (e.g., <code>cmd.exe</code>).</div>
+      </div>
+      <div class="field">
+        <label>Default additional args</label>
+        <input type="text" data-field="args" value="${escapeHtml(settings.default_args.join(" "))}" placeholder="e.g., --no-color" />
+        <div class="helper">Whitespace-split. Applied to every new session.</div>
+      </div>
+      <div class="field">
+        <label>Default working directory</label>
+        <div class="field-row">
+          <input type="text" data-field="cwd" value="${escapeHtml(settings.default_cwd ?? "")}" />
+          <button class="browse">Browse…</button>
+        </div>
+        <div class="helper">Pre-fills the New Session modal's cwd field.</div>
+      </div>
+      <div class="section-title">Hooks</div>
+      <div class="hooks-status" data-status="missing">…</div>
+      <div class="hooks-actions">
+        <button data-action="install-hooks">Install</button>
+        <button data-action="uninstall-hooks">Uninstall</button>
+      </div>
+    </details>
     <div class="section-divider"></div>
     <div class="section-title">Scan roots <button class="refresh-all" type="button">Refresh all</button></div>
     <div class="scan-roots-status" hidden></div>

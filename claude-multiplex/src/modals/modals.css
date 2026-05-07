@@ -211,6 +211,22 @@
   border-color: #5fa;
 }
 
+/* Plan 11: Advanced <details> wrapper */
+.advanced {
+  border-top: 1px solid #444;
+  padding-top: 8px;
+  margin-top: 8px;
+}
+.advanced > summary {
+  cursor: pointer;
+  user-select: none;
+  padding: 4px 0;
+  font-weight: 600;
+}
+.advanced[open] > summary {
+  margin-bottom: 8px;
+}
+
 /* Plan 9: Scan roots section */
 .section-title .refresh-all {
   margin-left: 8px;
