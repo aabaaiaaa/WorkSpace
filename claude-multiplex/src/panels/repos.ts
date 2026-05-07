@@ -100,17 +100,36 @@ function renderTree(): void {
   treeContainer.innerHTML = "";
   for (const entry of entries) {
     if (filterText !== "" && !entryMatchesFilter(entry)) continue;
-    treeContainer.appendChild(buildRepoRow(entry));
-    // Plan 10: under filter, auto-expand any repo whose pre-loaded child matches.
+    const rowEl = buildRepoRow(entry);
+    treeContainer.appendChild(rowEl);
+
+    // Plan 10: under filter, auto-add any repo whose pre-loaded child matches
+    // to the expanded set so children render below.
     if (filterText !== "") {
       const children = subdirCache.get(entry.path) ?? [];
       const childMatches = children.some(c => matchesFilter(c.name) || matchesFilter(c.path));
-      if (childMatches && !expanded.has(entry.path)) {
-        const headerEl = treeContainer.lastElementChild?.querySelector<HTMLElement>(".repo-row-header");
-        if (headerEl) {
-          toggleExpand(entry.path, headerEl).catch(err => console.warn(err));
-        }
+      if (childMatches) expanded.add(entry.path);
+    }
+
+    // Re-attach children DOM if expanded. innerHTML="" wiped them, so this
+    // must be idempotent across renderTree calls — not gated on toggleExpand.
+    if (expanded.has(entry.path)) {
+      const allChildren = subdirCache.get(entry.path) ?? [];
+      // Under filter, only show children that match (or are under a matching parent).
+      // If the parent name/path itself matches, show all its children.
+      const parentMatches = filterText !== "" && (matchesFilter(entry.name) || matchesFilter(entry.path));
+      const children = filterText === "" || parentMatches
+        ? allChildren
+        : allChildren.filter(c => matchesFilter(c.name) || matchesFilter(c.path));
+      const headerEl = rowEl.querySelector<HTMLElement>(".repo-row-header");
+      const chev = headerEl?.querySelector<HTMLElement>(".row-chevron");
+      if (chev) chev.textContent = "▾";
+      const childrenEl = document.createElement("div");
+      childrenEl.className = "children";
+      for (const c of children) {
+        childrenEl.appendChild(buildDirRow(c));
       }
+      rowEl.appendChild(childrenEl);
     }
   }
   applySelectionClasses();
@@ -330,11 +349,16 @@ export function wirePanelButtons(buttons: PanelButtons, onSpawn: (cwd: string) =
     try {
       const picked = await openFolderDialog({ directory: true });
       if (typeof picked !== "string") return;
+      // Evict any stale shallow-children cache for this path so a re-add
+      // (after a remove) reflects the current disk contents.
+      subdirCache.delete(picked);
+      expanded.delete(picked);
       await invoke("add_folder", { path: picked });
     } catch (e) {
       console.warn("add_folder failed:", e);
     }
     await reloadEntries();
+    await preloadShallowChildren();
   });
 
   buttons.newSessionBtn.addEventListener("click", async () => {
