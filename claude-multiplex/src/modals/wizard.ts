@@ -235,6 +235,37 @@ async function renderStep4Settings(
   setCanProceed(true);
 }
 
+function renderStep5Persistence(
+  container: HTMLElement,
+  _state: WizardState,
+  setCanProceed: (can: boolean) => void,
+): void {
+  container.innerHTML = `
+    <h2>Step 5: Sessions persist between launches</h2>
+    <p>claude-multiplex remembers your Claude Code sessions. When you close and reopen the app:</p>
+    <ul>
+      <li>Previous sessions appear in the sidebar with a <em>"click to resume"</em> label.</li>
+      <li>Clicking a resumable row resumes that conversation in place.</li>
+      <li>Sessions hidden via the pane <code>−</code> button stay hidden until you click their sidebar row.</li>
+    </ul>
+    <p>You don't need to do anything for this to work — it's automatic.</p>
+  `;
+  setCanProceed(true);
+}
+
+function renderStep6Finish(
+  container: HTMLElement,
+  _state: WizardState,
+  setCanProceed: (can: boolean) => void,
+): void {
+  container.innerHTML = `
+    <h2>All set!</h2>
+    <p>You're ready to start using claude-multiplex.</p>
+    <p>You can run this wizard again any time from Settings.</p>
+  `;
+  setCanProceed(true);
+}
+
 export async function openWizardModal(source: WizardSource): Promise<void> {
   return new Promise(resolve => {
     const state: WizardState = { source, currentStep: 1, totalSteps: 6 };
@@ -300,7 +331,14 @@ export async function openWizardModal(source: WizardSource): Promise<void> {
           await renderStep4Settings(stepContainer, state, setCanProceed);
           break;
         }
-        // 5-6 added in subsequent tasks (T18-T19)
+        case 5: {
+          renderStep5Persistence(stepContainer, state, setCanProceed);
+          break;
+        }
+        case 6: {
+          renderStep6Finish(stepContainer, state, setCanProceed);
+          break;
+        }
         default:
           stepContainer.textContent = `Step ${n} (placeholder)`;
           setCanProceed(true);
