@@ -52,9 +52,29 @@ export async function hydrateNotifications(): Promise<void> {
   await refreshTrayBadge();
 }
 
+// "User's turn" states — assistant is not actively working, so the user can
+// (or needs to) provide input. Transitions into this set should notify.
+const USER_TURN_STATES = new Set(["idle", "waiting", "attention"]);
+
+function titleFor(newState: string): string {
+  switch (newState) {
+    case "attention": return "Claude needs your input";
+    case "waiting": return "Claude is waiting for you";
+    case "idle": return "Claude is ready";
+    default: return "Claude";
+  }
+}
+
 async function onSessionStateChanged(detail: SessionStateTransition): Promise<void> {
   const { sessionId, prevState, newState } = detail;
-  if (newState === "attention" && prevState !== "attention") {
+  // Notify when entering a user-turn state from a non-user-turn state, except
+  // for the initial Spawning → Idle (that's just session setup; the user
+  // already knows they just spawned it).
+  const enteringUserTurn =
+    USER_TURN_STATES.has(newState) &&
+    !USER_TURN_STATES.has(prevState) &&
+    prevState !== "spawning";
+  if (enteringUserTurn) {
     let mode = "unfocused";
     try {
       const settings = await invoke<SettingsLike>("get_settings");
@@ -70,7 +90,7 @@ async function onSessionStateChanged(detail: SessionStateTransition): Promise<vo
       // Always invoke the wrapper so the test recorder logs even when OS
       // permission is denied; the wrapper itself skips the OS call if not granted.
       sendNotification({
-        title: "Claude needs your input",
+        title: titleFor(newState),
         body: entry?.name ?? sessionId,
       });
     }
@@ -79,7 +99,7 @@ async function onSessionStateChanged(detail: SessionStateTransition): Promise<vo
 }
 
 async function refreshTrayBadge(): Promise<void> {
-  const count = getAllSessions().filter(s => s.lastState === "attention").length;
+  const count = getAllSessions().filter(s => USER_TURN_STATES.has(s.lastState)).length;
   try {
     await invoke("set_attention_count", { count });
   } catch (e) {
