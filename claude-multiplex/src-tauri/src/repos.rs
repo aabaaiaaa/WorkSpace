@@ -73,9 +73,10 @@ pub struct RepoEntryView {
 }
 
 fn to_view(e: &RepoEntry) -> RepoEntryView {
+    let display_path = strip_extended_prefix(Path::new(&e.path)).to_string_lossy().to_string();
     RepoEntryView {
         id: e.id.clone(),
-        path: e.path.clone(),
+        path: display_path,
         name: e.name.clone(),
         kind: e.kind,
         added_at_ms: e.added_at_ms,
@@ -98,8 +99,23 @@ fn detect_kind(path: &Path) -> RepoKind {
     }
 }
 
+/// Windows `Path::canonicalize()` returns extended-length paths (`\\?\C:\...`).
+/// `cmd.exe` rejects those as UNC paths and falls back to %SystemRoot%, so we
+/// strip the prefix for normal drive-letter paths. `\\?\UNC\server\share\...`
+/// must keep its prefix because the path really is UNC.
+fn strip_extended_prefix(path: &Path) -> PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        if !rest.starts_with("UNC\\") {
+            return PathBuf::from(rest);
+        }
+    }
+    path.to_path_buf()
+}
+
 fn canon_or_self(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    strip_extended_prefix(&canon)
 }
 
 fn now_ms() -> i64 {
@@ -440,6 +456,40 @@ mod tests {
         fs::create_dir_all(p.join(".git")).unwrap();
         let found = walk_for_git_repos(tmp.path());
         assert!(found.is_empty(), "expected depth-11 repo to be pruned, got: {:?}", found);
+    }
+
+    #[test]
+    fn strip_extended_prefix_drops_drive_letter_prefix() {
+        let p = Path::new(r"\\?\C:\Users\foo");
+        let stripped = super::strip_extended_prefix(p);
+        assert_eq!(stripped, PathBuf::from(r"C:\Users\foo"));
+    }
+
+    #[test]
+    fn strip_extended_prefix_keeps_unc_prefix() {
+        let p = Path::new(r"\\?\UNC\server\share\foo");
+        let stripped = super::strip_extended_prefix(p);
+        assert_eq!(stripped, p.to_path_buf());
+    }
+
+    #[test]
+    fn strip_extended_prefix_passes_normal_path_through() {
+        let p = Path::new(r"C:\Users\foo");
+        let stripped = super::strip_extended_prefix(p);
+        assert_eq!(stripped, p.to_path_buf());
+    }
+
+    #[test]
+    fn add_folder_stores_clean_path_no_extended_prefix() {
+        with_tmp_local_appdata(|| {
+            let tmp = tempdir().unwrap();
+            let view = super::add_folder(tmp.path().to_string_lossy().to_string()).expect("ok");
+            assert!(!view.path.starts_with(r"\\?\"),
+                    "view.path should not have \\\\?\\ prefix, got: {}", view.path);
+            let f = repos_state::load().unwrap();
+            assert!(!f.entries[0].path.starts_with(r"\\?\"),
+                    "stored path should not have \\\\?\\ prefix, got: {}", f.entries[0].path);
+        });
     }
 
     #[test]
