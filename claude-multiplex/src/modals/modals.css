@@ -285,3 +285,32 @@
   border-radius: 3px;
 }
 .scan-root-remove:hover { background: #3a2222; color: #d77; }
+
+/* Plan 11 Task 13: wizard modal */
+.wizard-backdrop {
+  z-index: 100;
+}
+.wizard-modal {
+  width: 560px;
+  max-width: 90vw;
+  padding: 16px;
+}
+.wizard-progress {
+  font-size: 0.85em;
+  color: #888;
+  margin-bottom: 12px;
+}
+.wizard-step-container {
+  min-height: 200px;
+}
+.wizard-footer {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #444;
+}
+.wizard-cancel {
+  margin-right: auto;
+}

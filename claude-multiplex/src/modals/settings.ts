@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open as openFolderDialog } from "@tauri-apps/plugin-dialog";
 import { buildBackdrop, parseWhitespaceArgs, escapeHtml } from "./_helpers";
 import { refresh as refreshReposPanel } from "../panels/repos";
+import { openWizardModal } from "./wizard";
 
 interface Settings {
   default_cmd: string;
@@ -124,11 +125,11 @@ export async function openSettingsModal(): Promise<void> {
     const cancelBtn = modal.querySelector("button.cancel") as HTMLButtonElement;
     cancelBtn.addEventListener("click", close);
 
-    // Wizard button (Task 13 wires this up)
+    // Wizard button
     const wizardBtn = modal.querySelector("#run-wizard-btn") as HTMLButtonElement;
     wizardBtn.addEventListener("click", () => {
-      // Plan 11 Task 13 wires this up.
-      console.warn("wizard not wired yet");
+      close();
+      openWizardModal("settings").catch(err => console.warn("wizard error:", err));
     });
 
     // Version footer
