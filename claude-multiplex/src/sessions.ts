@@ -69,7 +69,6 @@ export async function addSession(payload: SessionAddedPayload): Promise<void> {
     sessions.set(payload.session_id, entry);
     addSessionRow(entry);
     window.dispatchEvent(new CustomEvent("cmx:session-added", { detail: { sessionId: payload.session_id } }));
-    layout.onSessionAdded(payload.session_id);
     return;
   }
 
@@ -231,7 +230,6 @@ async function mountLiveSession(
   sessions.set(payload.session_id, entry);
   addSessionRow(entry);
   window.dispatchEvent(new CustomEvent("cmx:session-added", { detail: { sessionId: payload.session_id } }));
-  layout.onSessionAdded(payload.session_id);
 
   // Tell the backend the frontend listeners are ready. The emitter thread
   // is currently spin-waiting on this flag before it pumps PTY bytes; until
@@ -269,7 +267,6 @@ export async function mountAndResumeSession(sessionId: string): Promise<void> {
     // Plan 7 C3: layout owns pane placement. onSessionAdded triggers reconcile,
     // which appends entry.paneEl to panesContainer in the correct layout slot.
     window.dispatchEvent(new CustomEvent("cmx:session-added", { detail: { sessionId } }));
-    layout.onSessionAdded(sessionId);
   }
 
   const termHandle = mountTerminal(paneEl);
@@ -412,7 +409,6 @@ export function removeSession(sessionId: string): void {
   sessions.delete(sessionId);
   removeSessionRow(sessionId);
   window.dispatchEvent(new CustomEvent("cmx:session-removed", { detail: { sessionId } }));
-  layout.onSessionRemoved(sessionId);
 
   if (activeSessionId === sessionId) {
     // Switch to most-recently-active surviving session, or null if none left.

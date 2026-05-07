@@ -395,10 +395,10 @@ async function handleEmptySlotClick(slotIdx: number): Promise<void> {
 export function onSessionAdded(sessionId: string): void {
   // Plan 8: both modes use a flat assignments array. Find first empty slot,
   // or append at the end (auto-grow page count if needed).
-  // Pre-hydrate calls (sessions arriving via hydrateFromBackend before
-  // hydrateLayoutState runs) are no-ops here; hydrateLayoutState will pick
-  // up known sessions and append them after loading layout.json.
-  if (!panesContainer) return;
+  // Plan 10: this function is now only called via the cmx:session-added event
+  // listener, which is registered inside hydrateLayoutState AFTER panesContainer
+  // is set. Pre-hydrate adds (during hydrateFromBackend) are caught by the
+  // merge step at the end of hydrateLayoutState instead.
   if (state.assignments.includes(sessionId)) {
     // Already assigned (e.g., reset_session_state_for_test re-emitted) — no-op.
     rerender();
