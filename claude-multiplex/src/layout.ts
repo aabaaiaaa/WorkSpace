@@ -20,9 +20,10 @@ export interface LayoutState {
   mode: LayoutMode;
   assignments: (string | null)[];
   currentPage: number;
+  hiddenSessions: string[];
 }
 
-let state: LayoutState = { mode: "auto", assignments: [], currentPage: 0 };
+let state: LayoutState = { mode: "auto", assignments: [], currentPage: 0, hiddenSessions: [] };
 let focusedSessionId: string | null = null;
 let panesContainer: HTMLElement | null = null;
 let saveTimer: number | null = null;
@@ -50,7 +51,7 @@ export async function hydrateLayoutState(container: HTMLElement): Promise<void> 
     state = loaded;
   } catch (e) {
     console.warn("get_layout_state failed; using default:", e);
-    state = { mode: "auto", assignments: [], currentPage: 0 };
+    state = { mode: "auto", assignments: [], currentPage: 0, hiddenSessions: [] };
   }
   // C6: defend against future-version JSON downgrades — if mode isn't in the
   // allowed set (e.g. saved as fixed_4x4 by a future plan), reset to auto.
@@ -60,12 +61,13 @@ export async function hydrateLayoutState(container: HTMLElement): Promise<void> 
   }
   // Validate assignments — drop any that reference unknown sessions.
   state.assignments = state.assignments.map(id => (id && findSession(id) ? id : null));
-  // Plan 8 fix: any session that's known to the frontend but missing from the
-  // loaded assignments (e.g. spawned during hydrateFromBackend, or new since
-  // last save) gets appended so the user sees its pane on first paint.
+  // Plan 10: drop any hidden-session IDs that no longer correspond to a live session.
+  state.hiddenSessions = state.hiddenSessions.filter(id => findSession(id) !== undefined);
+  // Plan 10: skip sessions the user explicitly hid in a prior run.
   const known = new Set(state.assignments.filter((s): s is string => s !== null));
+  const hidden = new Set(state.hiddenSessions);
   for (const session of getAllSessions()) {
-    if (!known.has(session.sessionId)) {
+    if (!known.has(session.sessionId) && !hidden.has(session.sessionId)) {
       state.assignments.push(session.sessionId);
     }
   }
@@ -412,6 +414,7 @@ export function onSessionAdded(sessionId: string): void {
 export function showSessionInGrid(sessionId: string): void {
   const entry = findSession(sessionId);
   if (!entry) return;
+  state.hiddenSessions = state.hiddenSessions.filter(id => id !== sessionId);
   // Already in the grid: jump to its page and focus.
   const existing = state.assignments.indexOf(sessionId);
   if (existing >= 0) {
@@ -461,17 +464,24 @@ export function removeSessionFromGrid(sessionId: string): void {
     state.currentPage = pageCount() - 1;
     flashPageIndicator();
   }
+  // Plan 10: record explicit hide so it persists across restart.
+  if (!state.hiddenSessions.includes(sessionId)) {
+    state.hiddenSessions.push(sessionId);
+  }
   rerender();
   refreshSidebarHiddenState();
   persistLayout();
 }
 
 export function onSessionRemoved(sessionId: string): void {
+  // Plan 10: drop the entry from hidden_sessions so closed-while-hidden IDs don't linger.
+  state.hiddenSessions = state.hiddenSessions.filter(id => id !== sessionId);
   const idx = state.assignments.indexOf(sessionId);
   if (idx < 0) {
     // Wasn't in any slot (e.g., closed while hidden) — sidebar update only.
     if (focusedSessionId === sessionId) focusedSessionId = null;
     refreshSidebarHiddenState();
+    persistLayout();
     return;
   }
   state.assignments[idx] = null;
