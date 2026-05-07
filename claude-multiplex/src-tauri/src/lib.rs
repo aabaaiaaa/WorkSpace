@@ -1,3 +1,4 @@
+pub mod app_info;
 pub mod commands;
 pub mod dispatch;
 pub mod hook_server;
@@ -34,6 +35,7 @@ pub fn run() {
             #[cfg(feature = "test-utils")]
             {
                 tauri::generate_handler![
+                    crate::app_info::get_app_info,
                     commands::spawn_pty,
                     commands::pty_write,
                     commands::pty_resize,
@@ -70,6 +72,7 @@ pub fn run() {
             #[cfg(not(feature = "test-utils"))]
             {
                 tauri::generate_handler![
+                    crate::app_info::get_app_info,
                     commands::spawn_pty,
                     commands::pty_write,
                     commands::pty_resize,
