@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open as openFolderDialog } from "@tauri-apps/plugin-dialog";
 import { buildBackdrop, parseWhitespaceArgs, escapeHtml } from "./_helpers";
+import { refresh as refreshReposPanel } from "../panels/repos";
 
 interface Settings {
   default_cmd: string;
@@ -99,6 +100,11 @@ export async function openSettingsModal(): Promise<void> {
       scanRootsStatus.textContent = summary;
       scanRootsStatus.removeAttribute("hidden");
       await renderScanRoots(scanRootsList);
+      try {
+        await refreshReposPanel();
+      } catch (e) {
+        console.warn("refresh repos panel failed:", e);
+      }
     });
 
     // Cancel
