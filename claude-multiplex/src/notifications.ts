@@ -25,6 +25,7 @@ function sendNotification(args: { title: string; body: string }): void {
   if (test?.notificationsLog) {
     test.notificationsLog.push({ title: args.title, body: args.body });
   }
+  if (!permissionGranted) return;
   try {
     sendNotificationRaw(args);
   } catch (e) {
@@ -64,8 +65,10 @@ async function onSessionStateChanged(detail: SessionStateTransition): Promise<vo
     const shouldFire =
       mode === "always" ||
       (mode !== "always" && !document.hasFocus());
-    if (shouldFire && permissionGranted) {
+    if (shouldFire) {
       const entry = findSession(sessionId);
+      // Always invoke the wrapper so the test recorder logs even when OS
+      // permission is denied; the wrapper itself skips the OS call if not granted.
       sendNotification({
         title: "Claude needs your input",
         body: entry?.name ?? sessionId,
