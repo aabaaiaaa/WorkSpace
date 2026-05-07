@@ -18,6 +18,9 @@ fn round_trip_preserves_all_fields() {
             default_cwd: Some("C:\\Users\\test\\repos".to_string()),
             default_auto_grid: "2x2".to_string(),
             notify_mode: "always".to_string(),
+            terminal_cmd: "cmd.exe".to_string(),
+            terminal_args: vec![],
+            wizard_completed: false,
         };
         settings::save(&s).expect("save");
         let loaded = settings::load().expect("load");
