@@ -13,6 +13,7 @@ import { openNewSessionModal } from "./modals/new_session";
 import { openSettingsModal } from "./modals/settings";
 import * as layout from "./layout";
 import type { LayoutMode } from "./layout";
+import { isSidebarCollapsed, setSidebarCollapsed } from "./layout";
 import * as reposPanel from "./panels/repos";
 import { hydrateResizeHandles } from "./panels/resize_handles";
 
@@ -117,6 +118,23 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   // Plan 6: hydrate layout state and reconcile panes.
   await layout.hydrateLayoutState(panes);
+
+  // Plan 11: collapsible sidebar — apply persisted state immediately after hydrate.
+  const sidebarEl = document.getElementById("sidebar")!;
+  const toggleBtn = document.getElementById("sidebar-toggle") as HTMLButtonElement;
+
+  function applyCollapsed(collapsed: boolean) {
+    sidebarEl.classList.toggle("collapsed", collapsed);
+    toggleBtn.textContent = collapsed ? "▶" : "◀";
+    toggleBtn.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  }
+  applyCollapsed(isSidebarCollapsed());
+
+  toggleBtn.addEventListener("click", () => {
+    const next = !sidebarEl.classList.contains("collapsed");
+    applyCollapsed(next);
+    setSidebarCollapsed(next);
+  });
 
   // Plan 10: install the test API BEFORE notifications so notifications.ts
   // can record into the (test-only) log. Production builds tree-shake this away.

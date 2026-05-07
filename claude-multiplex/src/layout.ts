@@ -21,9 +21,10 @@ export interface LayoutState {
   assignments: (string | null)[];
   currentPage: number;
   hiddenSessions: string[];
+  sidebarCollapsed: boolean;
 }
 
-let state: LayoutState = { mode: "auto", assignments: [], currentPage: 0, hiddenSessions: [] };
+let state: LayoutState = { mode: "auto", assignments: [], currentPage: 0, hiddenSessions: [], sidebarCollapsed: false };
 let focusedSessionId: string | null = null;
 let panesContainer: HTMLElement | null = null;
 let saveTimer: number | null = null;
@@ -51,8 +52,10 @@ export async function hydrateLayoutState(container: HTMLElement): Promise<void> 
     state = loaded;
   } catch (e) {
     console.warn("get_layout_state failed; using default:", e);
-    state = { mode: "auto", assignments: [], currentPage: 0, hiddenSessions: [] };
+    state = { mode: "auto", assignments: [], currentPage: 0, hiddenSessions: [], sidebarCollapsed: false };
   }
+  // Defensive default for sidebarCollapsed (missing in older layout.json files).
+  state.sidebarCollapsed = state.sidebarCollapsed ?? false;
   // C6: defend against future-version JSON downgrades — if mode isn't in the
   // allowed set (e.g. saved as fixed_4x4 by a future plan), reset to auto.
   if (!isValidLayoutMode(state.mode)) {
@@ -130,6 +133,16 @@ export function setLayoutMode(mode: LayoutMode): void {
 
 export function focusedSession(): string | null {
   return focusedSessionId;
+}
+
+export function isSidebarCollapsed(): boolean {
+  return state.sidebarCollapsed;
+}
+
+export function setSidebarCollapsed(collapsed: boolean): void {
+  if (state.sidebarCollapsed === collapsed) return;
+  state.sidebarCollapsed = collapsed;
+  persistLayout();
 }
 
 function persistLayout(): void {
