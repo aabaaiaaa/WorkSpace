@@ -132,15 +132,6 @@ export function focusedSession(): string | null {
   return focusedSessionId;
 }
 
-function jumpToPage(page: number): void {
-  if (page < 0 || page >= pageCount()) return;
-  if (state.currentPage === page) return;
-  state.currentPage = page;
-  flashPageIndicator();
-  persistLayout();
-}
-void jumpToPage;
-
 function persistLayout(): void {
   if (hydrating) return;
   if (saveTimer !== null) clearTimeout(saveTimer);
