@@ -152,6 +152,11 @@ window.addEventListener("DOMContentLoaded", async () => {
     const next = !sidebarEl.classList.contains("collapsed");
     applyCollapsed(next);
     setSidebarCollapsed(next);
+    // After CSS reflow, dispatch a resize so xterm FitAddon recalculates
+    // each pane's cols/rows for the new panes-wrap width.
+    requestAnimationFrame(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
   });
 
   // Plan 10: install the test API BEFORE notifications so notifications.ts
