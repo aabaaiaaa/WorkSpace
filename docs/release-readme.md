@@ -11,7 +11,12 @@ A Windows desktop app for managing multiple Claude Code sessions.
 ## Where data lives
 
 - Settings + sessions: `%LOCALAPPDATA%\ClaudeMultiplex\`
+- Logs: `%LOCALAPPDATA%\ClaudeMultiplex\logs\claude-multiplex.log.YYYY-MM-DD` (daily rotation; the suffix is today's date).
 - Hooks: registered in your `~\.claude\settings.json` (you'll be prompted before they're added).
+
+## Reporting bugs
+
+Please include the most recent log file from `%LOCALAPPDATA%\ClaudeMultiplex\logs\` and the version string from the Settings footer.
 
 ## Uninstalling
 

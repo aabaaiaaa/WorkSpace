@@ -59,7 +59,10 @@ pub fn spawn_pty(
         rows,
         scrollback.clone(),
     )
-    .map_err(|e| format!("spawn failed: {e}"))?;
+    .map_err(|e| {
+        tracing::error!(error = %e, cmd = %resolved_cmd, cwd = %cwd, "spawn_pty failed");
+        format!("spawn failed: {e}")
+    })?;
 
     // Capture PID + clone the JobHandle Arc before the session moves into the
     // SessionRecord literal below — the watcher thread needs both.
@@ -437,7 +440,10 @@ pub fn resume_session(
         24,
         scrollback.clone(),
     )
-    .map_err(|e| format!("spawn failed: {e}"))?;
+    .map_err(|e| {
+        tracing::error!(error = %e, cmd = %cmd, cwd = %cwd, "resume_session spawn failed");
+        format!("spawn failed: {e}")
+    })?;
 
     let child_pid = session
         .pid()
