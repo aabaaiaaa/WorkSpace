@@ -568,14 +568,16 @@ html, body {
 }
 .resize-handle.horizontal:hover { background: #5fa; }
 
-/* Plan 10: missing-path toast in the panes area */
+/* Plan 10: in-app toast (was originally for missing-path errors; Plan 11
+   reused for notifications & spawn errors). Default styling is informational
+   green; .toast-error overrides to red for actual error toasts. */
 .repos-toast {
   position: absolute;
   bottom: 16px;
   right: 16px;
-  background: rgba(60, 30, 30, 0.95);
+  background: rgba(20, 60, 35, 0.95);
   color: #fff;
-  border: 1px solid #c33;
+  border: 1px solid #4a8;
   border-radius: 4px;
   padding: 8px 12px;
   font-size: 12px;
@@ -585,6 +587,10 @@ html, body {
   pointer-events: none;
   z-index: 1100;
   animation: cmx-repos-toast-fade 2s ease-out forwards;
+}
+.repos-toast.toast-error {
+  background: rgba(60, 30, 30, 0.95);
+  border-color: #c33;
 }
 @keyframes cmx-repos-toast-fade {
   0%   { opacity: 0; transform: translateY(8px); }

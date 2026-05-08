@@ -394,6 +394,8 @@ pub fn resume_session(
     removed_emit: tauri::State<'_, RemovedEmit>,
     emit: tauri::State<'_, hook_server::EmitFn>,
     session_id: String,
+    cols: Option<u16>,
+    rows: Option<u16>,
 ) -> Result<(), String> {
     use crate::scrollback::{ScrollbackBuffer, DEFAULT_CAP};
     use std::sync::atomic::Ordering;
@@ -426,9 +428,12 @@ pub fn resume_session(
     let mut env_with_id: Vec<(String, String)> = env.clone();
     env_with_id.push(("CLAUDE_MULTIPLEX_SESSION_ID".to_string(), session_id.clone()));
 
-    // Spawn the PTY (and Job Object). Default to 80x24 — frontend's
-    // term.onResize → pty_resize will sync the actual dimensions
-    // immediately after mount (Plan 4 fix).
+    // Spawn the PTY (and Job Object). Plan 11 fix: take cols/rows from the
+    // frontend so claude's welcome banner is emitted at the actual pane
+    // width (otherwise it's frozen at 80 cols and fit.fit() can only widen
+    // the canvas — the historical lines stay narrow).
+    let initial_cols = cols.unwrap_or(80);
+    let initial_rows = rows.unwrap_or(24);
     let scrollback = Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP)));
     let resume_args_ref: Vec<&str> = resume_args.iter().map(|s| s.as_str()).collect();
     let (session, rx, job) = pty::spawn(
@@ -436,8 +441,8 @@ pub fn resume_session(
         &resume_args_ref,
         &cwd,
         &env_with_id,
-        80,
-        24,
+        initial_cols,
+        initial_rows,
         scrollback.clone(),
     )
     .map_err(|e| {
