@@ -63,7 +63,13 @@ pub fn spawn(
         .ok_or_else(|| anyhow::anyhow!("could not get PTY child PID"))?;
     tracing::info!(pid, cmd = %cmd, "pty child spawned");
     let job = Arc::new(JobHandle::new()?);
-    job.assign_pid(pid)?;
+    // Best-effort: some EDR / AV products deny `OpenProcess` even on
+    // freshly-spawned children, which would otherwise abort the entire spawn.
+    // Without job-object assignment we lose kill-on-close cleanup of
+    // descendants, but the session itself works fine.
+    if let Err(e) = job.assign_pid(pid) {
+        tracing::warn!(pid, error = ?e, "job assign_pid failed; descendants will not be auto-cleaned");
+    }
 
     let writer = pair.master.take_writer()?;
     let mut reader = pair.master.try_clone_reader()?;
