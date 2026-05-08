@@ -452,13 +452,17 @@ export function wirePanelButtons(buttons: PanelButtons, onSpawn: (cwd: string) =
 }
 
 function notifyMissingPath(missingPath: string): void {
+  showToast(`Folder no longer exists — refreshing\n${missingPath}`, 2000);
+}
+
+export function showToast(message: string, durationMs: number = 3000): void {
   const wrap = document.getElementById("panes-wrap");
   if (!wrap) return;
   // Spam-click safety.
   wrap.querySelectorAll(":scope > .repos-toast").forEach(el => el.remove());
   const toast = document.createElement("div");
   toast.className = "repos-toast";
-  toast.textContent = `Folder no longer exists — refreshing\n${missingPath}`;
+  toast.textContent = message;
   wrap.appendChild(toast);
-  window.setTimeout(() => toast.remove(), 2000);
+  window.setTimeout(() => toast.remove(), durationMs);
 }

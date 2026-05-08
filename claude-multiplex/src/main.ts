@@ -126,6 +126,7 @@ window.addEventListener("DOMContentLoaded", async () => {
           });
         } catch (e) {
           console.warn("spawn_pty failed:", e);
+          reposPanel.showToast(`Spawn failed: ${e}`, 5000);
         }
       },
     );

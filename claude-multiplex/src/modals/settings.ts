@@ -272,18 +272,17 @@ function buildModal(settings: Settings): HTMLDivElement {
         <button data-action="install-hooks">Install</button>
         <button data-action="uninstall-hooks">Uninstall</button>
       </div>
+      <div class="section-title">Scan roots <button class="refresh-all" type="button">Refresh all</button></div>
+      <div class="scan-roots-status" hidden></div>
+      <div class="scan-roots-list">…</div>
+      <div class="settings-row">
+        <button id="run-wizard-btn" type="button">Run setup wizard…</button>
+      </div>
+      <div class="settings-row">
+        <button id="run-tutorial-btn" type="button">Run tutorial…</button>
+      </div>
     </details>
-    <div class="settings-row">
-      <button id="run-wizard-btn" type="button">Run setup wizard…</button>
-    </div>
-    <div class="settings-row">
-      <button id="run-tutorial-btn" type="button">Run tutorial…</button>
-    </div>
     <div class="settings-version-footer" id="version-footer">claude-multiplex …</div>
-    <div class="section-divider"></div>
-    <div class="section-title">Scan roots <button class="refresh-all" type="button">Refresh all</button></div>
-    <div class="scan-roots-status" hidden></div>
-    <div class="scan-roots-list">…</div>
     <div class="modal-error"></div>
     <div class="actions">
       <button class="cancel">Cancel</button>
