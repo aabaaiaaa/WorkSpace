@@ -128,18 +128,50 @@ export async function openTutorial(source: TutorialSource): Promise<void> {
 
         const arrow = step.arrow ?? "bottom";
         tooltip.style.transform = "none";
-        if (arrow === "bottom") {
-          tooltip.style.left = Math.max(8, rect.left) + "px";
-          tooltip.style.top = rect.bottom + 12 + "px";
-        } else if (arrow === "top") {
-          tooltip.style.left = Math.max(8, rect.left) + "px";
-          tooltip.style.top = rect.top - tooltip.offsetHeight - 12 + "px";
+        const margin = 8;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const tw = tooltip.offsetWidth;
+        const th = tooltip.offsetHeight;
+
+        if (arrow === "bottom" || arrow === "top") {
+          // Default-align tooltip's left to target's left; if that overflows
+          // the viewport on the right, right-align the tooltip to target's right.
+          let left = rect.left;
+          if (left + tw + margin > vw) {
+            left = Math.max(margin, rect.right - tw);
+          }
+          left = Math.max(margin, left);
+          tooltip.style.left = left + "px";
+          if (arrow === "bottom") {
+            let top = rect.bottom + 12;
+            if (top + th + margin > vh) {
+              // Flip above the target if no room below.
+              top = Math.max(margin, rect.top - th - 12);
+            }
+            tooltip.style.top = top + "px";
+          } else {
+            let top = rect.top - th - 12;
+            if (top < margin) {
+              top = rect.bottom + 12;
+            }
+            tooltip.style.top = top + "px";
+          }
         } else if (arrow === "right") {
-          tooltip.style.left = rect.right + 12 + "px";
-          tooltip.style.top = rect.top + "px";
+          let left = rect.right + 12;
+          if (left + tw + margin > vw) {
+            // Flip to left side if no room on right.
+            left = Math.max(margin, rect.left - tw - 12);
+          }
+          tooltip.style.left = left + "px";
+          tooltip.style.top = Math.max(margin, Math.min(rect.top, vh - th - margin)) + "px";
         } else if (arrow === "left") {
-          tooltip.style.left = rect.left - tooltip.offsetWidth - 12 + "px";
-          tooltip.style.top = rect.top + "px";
+          let left = rect.left - tw - 12;
+          if (left < margin) {
+            left = rect.right + 12;
+          }
+          tooltip.style.left = left + "px";
+          tooltip.style.top = Math.max(margin, Math.min(rect.top, vh - th - margin)) + "px";
         }
       }
     }
