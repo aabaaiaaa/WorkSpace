@@ -99,6 +99,15 @@ async function onSessionStateChanged(detail: SessionStateTransition): Promise<vo
         title: titleFor(newState),
         body: entry?.name ?? sessionId,
       });
+      // Plan 11: also flash the taskbar to grab attention when unfocused —
+      // OS toasts are unreliable on portable Windows builds.
+      if (!document.hasFocus()) {
+        try {
+          await invoke("flash_taskbar");
+        } catch (e) {
+          console.warn("flash_taskbar failed:", e);
+        }
+      }
     }
   }
   await refreshTrayBadge();

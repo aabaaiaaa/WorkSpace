@@ -365,12 +365,6 @@ export async function mountAndResumeSession(sessionId: string): Promise<void> {
   entry.termHandle = termHandle;
   entry.unlistens = { data: unlistenData, exit: unlistenExit, state: unlistenState };
 
-  // Plan 11: refit after the upgraded paneEl is in the DOM with its grid-slot
-  // dimensions, so xterm cols/rows match the actual pane width.
-  requestAnimationFrame(() => {
-    try { termHandle.fit.fit(); } catch { /* no-op */ }
-  });
-
   // Trigger backend resume — backend spawns PTY, dispatches ResumeClicked.
   try {
     await invoke("resume_session", { sessionId });
@@ -386,6 +380,19 @@ export async function mountAndResumeSession(sessionId: string): Promise<void> {
   }
 
   setActiveSession(sessionId);
+
+  // Plan 11: the pane was upgraded in place from the Resumable placeholder, so
+  // its xterm initial fit ran while the placeholder still controlled flexbox
+  // sizing. Dispatch a window resize once the layout has settled so all panes
+  // (including this one) refit to their current grid-slot dimensions.
+  requestAnimationFrame(() => {
+    try { termHandle.fit.fit(); } catch { /* no-op */ }
+    window.dispatchEvent(new Event("resize"));
+  });
+  setTimeout(() => {
+    try { termHandle.fit.fit(); } catch { /* no-op */ }
+    window.dispatchEvent(new Event("resize"));
+  }, 80);
 }
 
 export function setActiveSession(sessionId: string | null): void {
