@@ -59,7 +59,10 @@ pub fn spawn_pty(
         rows,
         scrollback.clone(),
     )
-    .map_err(|e| format!("spawn failed: {e}"))?;
+    .map_err(|e| {
+        tracing::error!(error = %e, cmd = %resolved_cmd, cwd = %cwd, "spawn_pty failed");
+        format!("spawn failed: {e}")
+    })?;
 
     // Capture PID + clone the JobHandle Arc before the session moves into the
     // SessionRecord literal below — the watcher thread needs both.
@@ -391,6 +394,8 @@ pub fn resume_session(
     removed_emit: tauri::State<'_, RemovedEmit>,
     emit: tauri::State<'_, hook_server::EmitFn>,
     session_id: String,
+    cols: Option<u16>,
+    rows: Option<u16>,
 ) -> Result<(), String> {
     use crate::scrollback::{ScrollbackBuffer, DEFAULT_CAP};
     use std::sync::atomic::Ordering;
@@ -423,9 +428,12 @@ pub fn resume_session(
     let mut env_with_id: Vec<(String, String)> = env.clone();
     env_with_id.push(("CLAUDE_MULTIPLEX_SESSION_ID".to_string(), session_id.clone()));
 
-    // Spawn the PTY (and Job Object). Default to 80x24 — frontend's
-    // term.onResize → pty_resize will sync the actual dimensions
-    // immediately after mount (Plan 4 fix).
+    // Spawn the PTY (and Job Object). Plan 11 fix: take cols/rows from the
+    // frontend so claude's welcome banner is emitted at the actual pane
+    // width (otherwise it's frozen at 80 cols and fit.fit() can only widen
+    // the canvas — the historical lines stay narrow).
+    let initial_cols = cols.unwrap_or(80);
+    let initial_rows = rows.unwrap_or(24);
     let scrollback = Arc::new(Mutex::new(ScrollbackBuffer::new(DEFAULT_CAP)));
     let resume_args_ref: Vec<&str> = resume_args.iter().map(|s| s.as_str()).collect();
     let (session, rx, job) = pty::spawn(
@@ -433,11 +441,14 @@ pub fn resume_session(
         &resume_args_ref,
         &cwd,
         &env_with_id,
-        80,
-        24,
+        initial_cols,
+        initial_rows,
         scrollback.clone(),
     )
-    .map_err(|e| format!("spawn failed: {e}"))?;
+    .map_err(|e| {
+        tracing::error!(error = %e, cmd = %cmd, cwd = %cwd, "resume_session spawn failed");
+        format!("spawn failed: {e}")
+    })?;
 
     let child_pid = session
         .pid()
@@ -590,8 +601,7 @@ fn home_dir_path() -> Result<PathBuf, String> {
 }
 
 fn helper_exe_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    // In dev, the workspace target dir holds the binary; in prod, Tauri sidecar resolution returns it.
-    // For Plan 2, fall back to a workspace-relative debug path when the resource path doesn't exist.
+    // 1. Tauri sidecar / resource resolution (production bundle path).
     let resource = app
         .path()
         .resource_dir()
@@ -600,7 +610,16 @@ fn helper_exe_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     if resource.exists() {
         return Ok(resource);
     }
-    // Dev fallback: workspace target/debug. Layout assumption: CARGO_MANIFEST_DIR is
+    // 2. Plan 11 portable build: helper binary sits next to the main exe.
+    if let Ok(main_exe) = std::env::current_exe() {
+        if let Some(dir) = main_exe.parent() {
+            let next_to = dir.join("claude-multiplex-hook.exe");
+            if next_to.exists() {
+                return Ok(next_to);
+            }
+        }
+    }
+    // 3. Dev fallback: workspace target/debug. Layout assumption: CARGO_MANIFEST_DIR is
     // claude-multiplex/src-tauri so .. lands on the workspace root.
     let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".to_string());
     let dev = Path::new(&manifest)
@@ -825,10 +844,15 @@ mod tests {
             let s = crate::settings::Settings {
                 default_cmd: "fake-claude.exe".to_string(),
                 default_model: String::new(),
+                default_effort: String::new(),
                 default_args: Vec::new(),
                 default_cwd: None,
                 default_auto_grid: "3x3".to_string(),
                 notify_mode: "unfocused".to_string(),
+                terminal_cmd: "cmd.exe".to_string(),
+                terminal_args: Vec::new(),
+                wizard_completed: false,
+                tutorial_completed: false,
             };
             crate::settings::save(&s).expect("save settings");
             assert_eq!(resolve_cmd(""), "fake-claude.exe");

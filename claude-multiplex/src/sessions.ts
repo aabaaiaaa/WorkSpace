@@ -366,8 +366,15 @@ export async function mountAndResumeSession(sessionId: string): Promise<void> {
   entry.unlistens = { data: unlistenData, exit: unlistenExit, state: unlistenState };
 
   // Trigger backend resume — backend spawns PTY, dispatches ResumeClicked.
+  // Plan 11: pass current term dimensions so claude's welcome banner is
+  // emitted at the actual pane width (a later fit.fit() can only resize the
+  // canvas — historical lines stay at the spawn-time cols).
   try {
-    await invoke("resume_session", { sessionId });
+    await invoke("resume_session", {
+      sessionId,
+      cols: termHandle.term.cols,
+      rows: termHandle.term.rows,
+    });
   } catch (e) {
     console.warn("resume_session failed:", e);
   }
@@ -380,6 +387,19 @@ export async function mountAndResumeSession(sessionId: string): Promise<void> {
   }
 
   setActiveSession(sessionId);
+
+  // Plan 11: the pane was upgraded in place from the Resumable placeholder, so
+  // its xterm initial fit ran while the placeholder still controlled flexbox
+  // sizing. Dispatch a window resize once the layout has settled so all panes
+  // (including this one) refit to their current grid-slot dimensions.
+  requestAnimationFrame(() => {
+    try { termHandle.fit.fit(); } catch { /* no-op */ }
+    window.dispatchEvent(new Event("resize"));
+  });
+  setTimeout(() => {
+    try { termHandle.fit.fit(); } catch { /* no-op */ }
+    window.dispatchEvent(new Event("resize"));
+  }, 80);
 }
 
 export function setActiveSession(sessionId: string | null): void {

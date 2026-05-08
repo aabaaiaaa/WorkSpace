@@ -5,6 +5,7 @@ import {
   sendNotification as sendNotificationRaw,
 } from "@tauri-apps/plugin-notification";
 import { findSession, getAllSessions } from "./sessions";
+import { showToast } from "./panels/repos";
 
 interface SettingsLike {
   notify_mode: string;
@@ -25,6 +26,11 @@ function sendNotification(args: { title: string; body: string }): void {
   if (test?.notificationsLog) {
     test.notificationsLog.push({ title: args.title, body: args.body });
   }
+  // Plan 11: in-app fallback toast — Windows silently drops OS toasts from
+  // portable builds with no installer-registered Start Menu shortcut backing
+  // the AUMID. Always show the in-app toast so users see notifications
+  // regardless of OS toast delivery.
+  showToast(`${args.title} — ${args.body}`, 6000);
   if (!permissionGranted) return;
   try {
     sendNotificationRaw(args);
@@ -93,6 +99,25 @@ async function onSessionStateChanged(detail: SessionStateTransition): Promise<vo
         title: titleFor(newState),
         body: entry?.name ?? sessionId,
       });
+      // Plan 11: flash the taskbar to grab attention. Windows' FlashWindowEx
+      // is a no-op when the window already has focus, so calling it
+      // unconditionally is safe and lets notify_mode="always" still produce
+      // taskbar attention when the user briefly looks elsewhere.
+      try {
+        await invoke("flash_taskbar");
+      } catch (e) {
+        console.warn("flash_taskbar failed:", e);
+      }
+      // Plan 11: flash the pane outline so the user can spot which session
+      // wants their input even when multiple panes are visible.
+      const pane = document.querySelector<HTMLElement>(`.pane[data-session-id="${sessionId}"]`);
+      if (pane) {
+        pane.classList.remove("attention-flash");
+        // Force reflow so a re-trigger of the animation actually restarts it.
+        void pane.offsetWidth;
+        pane.classList.add("attention-flash");
+        window.setTimeout(() => pane.classList.remove("attention-flash"), 5000);
+      }
     }
   }
   await refreshTrayBadge();

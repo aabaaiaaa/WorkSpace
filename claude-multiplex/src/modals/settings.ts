@@ -2,14 +2,20 @@ import { invoke } from "@tauri-apps/api/core";
 import { open as openFolderDialog } from "@tauri-apps/plugin-dialog";
 import { buildBackdrop, parseWhitespaceArgs, escapeHtml } from "./_helpers";
 import { refresh as refreshReposPanel } from "../panels/repos";
+import { openWizardModal } from "./wizard";
 
 interface Settings {
   default_cmd: string;
   default_model: string;
+  default_effort: string;
   default_args: string[];
   default_cwd: string | null;
   default_auto_grid: string;
   notify_mode: string;
+  terminal_cmd: string;
+  terminal_args: string[];
+  wizard_completed: boolean;
+  tutorial_completed: boolean;
 }
 
 export async function openSettingsModal(): Promise<void> {
@@ -18,13 +24,25 @@ export async function openSettingsModal(): Promise<void> {
     settings = await invoke<Settings>("get_settings");
   } catch (e) {
     console.warn("get_settings failed:", e);
-    settings = { default_cmd: "claude", default_model: "", default_args: [], default_cwd: null, default_auto_grid: "3x3", notify_mode: "unfocused" };
+    settings = {
+      default_cmd: "claude",
+      default_model: "",
+      default_effort: "",
+      default_args: [],
+      default_cwd: null,
+      default_auto_grid: "3x3",
+      notify_mode: "unfocused",
+      terminal_cmd: "cmd.exe",
+      terminal_args: [],
+      wizard_completed: false,
+      tutorial_completed: false,
+    };
   }
 
   const modal = buildModal(settings);
   let backdrop: HTMLDivElement;
 
-  return new Promise<void>((resolve) => {
+  return new Promise<void>(async (resolve) => {
     const close = () => {
       backdrop.remove();
       resolve();
@@ -111,23 +129,67 @@ export async function openSettingsModal(): Promise<void> {
     const cancelBtn = modal.querySelector("button.cancel") as HTMLButtonElement;
     cancelBtn.addEventListener("click", close);
 
+    // Wizard button
+    const wizardBtn = modal.querySelector("#run-wizard-btn") as HTMLButtonElement;
+    wizardBtn.addEventListener("click", () => {
+      close();
+      openWizardModal("settings").catch(err => console.warn("wizard error:", err));
+    });
+
+    // Tutorial button
+    const tutorialBtn = modal.querySelector("#run-tutorial-btn") as HTMLButtonElement;
+    tutorialBtn.addEventListener("click", async () => {
+      close();
+      const { openTutorial } = await import("./tutorial");
+      await openTutorial("settings");
+    });
+
+    // Open log folder button
+    const openLogBtn = modal.querySelector("#open-log-folder-btn") as HTMLButtonElement;
+    openLogBtn.addEventListener("click", async () => {
+      try {
+        const dir = await invoke<string>("get_log_dir");
+        await invoke("open_in_file_explorer", { path: dir });
+      } catch (e) {
+        console.warn("open log folder failed:", e);
+      }
+    });
+
+    // Version footer
+    try {
+      const info = await invoke<{ version: string; sha: string; build_date: string }>("get_app_info");
+      const footer = modal.querySelector("#version-footer") as HTMLElement;
+      footer.textContent = `claude-multiplex v${info.version} (${info.sha} / ${info.build_date})`;
+    } catch (e) {
+      console.warn("get_app_info failed:", e);
+      // Leave the placeholder text in place.
+    }
+
     // Save
     const saveBtn = modal.querySelector("button.primary") as HTMLButtonElement;
     const errorEl = modal.querySelector(".modal-error") as HTMLElement;
     saveBtn.addEventListener("click", async () => {
       const cmdInput = modal.querySelector("[data-field='cmd']") as HTMLInputElement;
       const modelInput = modal.querySelector("[data-field='model']") as HTMLInputElement;
+      const effortSelect = modal.querySelector("[data-field='effort']") as HTMLSelectElement;
       const argsInput = modal.querySelector("[data-field='args']") as HTMLInputElement;
       const autoGridSelect = modal.querySelector("[data-field='auto-grid']") as HTMLSelectElement;
       const notifyModeSelect = modal.querySelector("[data-field='notify-mode']") as HTMLSelectElement;
+      const terminalCmdInput = modal.querySelector("#terminal-cmd") as HTMLInputElement;
+      const terminalArgsInput = modal.querySelector("#terminal-args") as HTMLInputElement;
 
       const updated: Settings = {
         default_cmd: cmdInput.value.trim() || "claude",
         default_model: modelInput.value.trim(),
+        default_effort: effortSelect.value,
         default_args: parseWhitespaceArgs(argsInput.value),
         default_cwd: cwdInput.value.trim() || null,
         default_auto_grid: autoGridSelect.value || "3x3",
         notify_mode: notifyModeSelect.value || "unfocused",
+        terminal_cmd: terminalCmdInput.value.trim() || "cmd.exe",
+        terminal_args: parseWhitespaceArgs(terminalArgsInput.value),
+        wizard_completed: settings.wizard_completed,
+        tutorial_completed: settings.tutorial_completed,
       };
 
       try {
@@ -165,27 +227,21 @@ function buildModal(settings: Settings): HTMLDivElement {
   modal.innerHTML = `
     <h4>Settings</h4>
     <div class="field">
-      <label>Default cmd</label>
-      <input type="text" data-field="cmd" value="${escapeHtml(settings.default_cmd)}" />
-      <div class="helper">Production users: <code>claude</code>. Tests can override (e.g., <code>cmd.exe</code>).</div>
-    </div>
-    <div class="field">
       <label>Default model</label>
       <input type="text" data-field="model" value="${escapeHtml(settings.default_model)}" placeholder="opus / sonnet / haiku / (empty)" />
       <div class="helper">Adds <code>--model &lt;value&gt;</code> to every new session. Empty = no override.</div>
     </div>
     <div class="field">
-      <label>Default additional args</label>
-      <input type="text" data-field="args" value="${escapeHtml(settings.default_args.join(" "))}" placeholder="e.g., --no-color" />
-      <div class="helper">Whitespace-split. Applied to every new session.</div>
-    </div>
-    <div class="field">
-      <label>Default working directory</label>
-      <div class="field-row">
-        <input type="text" data-field="cwd" value="${escapeHtml(settings.default_cwd ?? "")}" />
-        <button class="browse">Browse…</button>
-      </div>
-      <div class="helper">Pre-fills the New Session modal's cwd field.</div>
+      <label>Default effort</label>
+      <select data-field="effort" class="select">
+        <option value=""${settings.default_effort === "" ? " selected" : ""}>(use Claude's default)</option>
+        <option value="low"${settings.default_effort === "low" ? " selected" : ""}>low</option>
+        <option value="medium"${settings.default_effort === "medium" ? " selected" : ""}>medium</option>
+        <option value="high"${settings.default_effort === "high" ? " selected" : ""}>high</option>
+        <option value="xhigh"${settings.default_effort === "xhigh" ? " selected" : ""}>xhigh</option>
+        <option value="max"${settings.default_effort === "max" ? " selected" : ""}>max</option>
+      </select>
+      <div class="helper">Adds <code>--effort &lt;level&gt;</code> to every new session. Empty = no override.</div>
     </div>
     <div class="field">
       <label>Default Auto grid (max per page)</label>
@@ -206,17 +262,64 @@ function buildModal(settings: Settings): HTMLDivElement {
       </select>
       <div class="helper">Fire desktop notifications when Claude needs your input.</div>
     </div>
-    <div class="section-divider"></div>
-    <div class="section-title">Hooks</div>
-    <div class="hooks-status" data-status="missing">…</div>
-    <div class="hooks-actions">
-      <button data-action="install-hooks">Install</button>
-      <button data-action="uninstall-hooks">Uninstall</button>
-    </div>
-    <div class="section-divider"></div>
-    <div class="section-title">Scan roots <button class="refresh-all" type="button">Refresh all</button></div>
-    <div class="scan-roots-status" hidden></div>
-    <div class="scan-roots-list">…</div>
+    <details class="advanced">
+      <summary>Advanced</summary>
+      <div class="field">
+        <label>Default cmd</label>
+        <input type="text" data-field="cmd" value="${escapeHtml(settings.default_cmd)}" />
+        <div class="helper">Production users: <code>claude</code>. Tests can override (e.g., <code>cmd.exe</code>).</div>
+      </div>
+      <div class="field">
+        <label>Default additional args</label>
+        <input type="text" data-field="args" value="${escapeHtml(settings.default_args.join(" "))}" placeholder="e.g., --no-color" />
+        <div class="helper">Whitespace-split. Applied to every new session.</div>
+      </div>
+      <div class="field">
+        <label>Terminal cmd</label>
+        <input id="terminal-cmd" type="text" placeholder="cmd.exe" value="${escapeHtml(settings.terminal_cmd)}" />
+        <div class="helper">cmd.exe and pwsh.exe open at the selected path automatically. For Windows Terminal, use <code>wt.exe</code>.</div>
+      </div>
+      <div class="field">
+        <label>Terminal args</label>
+        <input id="terminal-args" type="text" placeholder="(empty)" value="${escapeHtml(settings.terminal_args.join(" "))}" />
+        <div class="helper">Whitespace-split. For Windows Terminal at a path, use <code>-d .</code></div>
+      </div>
+      <div class="field">
+        <label>Default working directory</label>
+        <div class="field-row">
+          <input type="text" data-field="cwd" value="${escapeHtml(settings.default_cwd ?? "")}" />
+          <button class="browse">Browse…</button>
+        </div>
+        <div class="helper">Pre-fills the working directory field in the New Session modal.</div>
+      </div>
+      <div class="field">
+        <label>Hooks</label>
+        <div class="hooks-status" data-status="missing">…</div>
+        <div class="hooks-actions">
+          <button data-action="install-hooks">Install</button>
+          <button data-action="uninstall-hooks">Uninstall</button>
+        </div>
+        <div class="helper">Hooks let claude-multiplex track session state from Claude Code's lifecycle events.</div>
+      </div>
+      <div class="field">
+        <label>Scan roots</label>
+        <div class="scan-roots-actions">
+          <button class="refresh-all" type="button">Refresh all</button>
+        </div>
+        <div class="scan-roots-status" hidden></div>
+        <div class="scan-roots-list">…</div>
+        <div class="helper">Folders scanned for repos. Click <code>×</code> to remove.</div>
+      </div>
+      <div class="field">
+        <label>Tools</label>
+        <div class="advanced-actions">
+          <button id="run-wizard-btn" type="button">Run setup wizard…</button>
+          <button id="run-tutorial-btn" type="button">Run tutorial…</button>
+          <button id="open-log-folder-btn" type="button">Open log folder</button>
+        </div>
+      </div>
+    </details>
+    <div class="settings-version-footer" id="version-footer">claude-multiplex …</div>
     <div class="modal-error"></div>
     <div class="actions">
       <button class="cancel">Cancel</button>

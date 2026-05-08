@@ -192,6 +192,29 @@ function buildRepoRow(entry: RepoEntryView): HTMLDivElement {
   });
   row.appendChild(openBtn);
 
+  const termBtn = document.createElement("button");
+  termBtn.className = "open-terminal-btn";
+  termBtn.type = "button";
+  termBtn.textContent = "⌨";
+  termBtn.title = "Open terminal here";
+  termBtn.tabIndex = -1;
+  termBtn.addEventListener("mousedown", e => e.preventDefault());
+  termBtn.addEventListener("click", async e => {
+    e.stopPropagation();
+    try {
+      const exists = await invoke<boolean>("path_exists", { path: entry.path });
+      if (!exists) {
+        notifyMissingPath(entry.path);
+        await refresh();
+        return;
+      }
+      await invoke("open_terminal", { path: entry.path });
+    } catch (err) {
+      console.warn("open_terminal failed:", err);
+    }
+  });
+  row.appendChild(termBtn);
+
   // Hover − to remove the entry from the list (does not delete from disk).
   const removeBtn = document.createElement("button");
   removeBtn.className = "remove-btn";
@@ -320,6 +343,55 @@ function buildDirRow(entry: DirEntryView): HTMLDivElement {
     e.stopPropagation();
   });
   row.appendChild(header);
+
+  // Plan 11: hover affordances on dir rows — same as repo rows, minus the
+  // remove button (sub-folders aren't entries in repos.json).
+  const openBtn = document.createElement("button");
+  openBtn.className = "open-explorer-btn";
+  openBtn.type = "button";
+  openBtn.textContent = "↗";
+  openBtn.title = "Open in File Explorer";
+  openBtn.tabIndex = -1;
+  openBtn.addEventListener("mousedown", e => e.preventDefault());
+  openBtn.addEventListener("click", async e => {
+    e.stopPropagation();
+    try {
+      const exists = await invoke<boolean>("path_exists", { path: entry.path });
+      if (!exists) {
+        notifyMissingPath(entry.path);
+        await refresh();
+        return;
+      }
+      await invoke("open_in_file_explorer", { path: entry.path });
+    } catch (err) {
+      console.warn("open_in_file_explorer failed:", err);
+    }
+  });
+  row.appendChild(openBtn);
+
+  const termBtn = document.createElement("button");
+  termBtn.className = "open-terminal-btn";
+  termBtn.type = "button";
+  termBtn.textContent = "⌨";
+  termBtn.title = "Open terminal here";
+  termBtn.tabIndex = -1;
+  termBtn.addEventListener("mousedown", e => e.preventDefault());
+  termBtn.addEventListener("click", async e => {
+    e.stopPropagation();
+    try {
+      const exists = await invoke<boolean>("path_exists", { path: entry.path });
+      if (!exists) {
+        notifyMissingPath(entry.path);
+        await refresh();
+        return;
+      }
+      await invoke("open_terminal", { path: entry.path });
+    } catch (err) {
+      console.warn("open_terminal failed:", err);
+    }
+  });
+  row.appendChild(termBtn);
+
   return row;
 }
 
@@ -380,13 +452,17 @@ export function wirePanelButtons(buttons: PanelButtons, onSpawn: (cwd: string) =
 }
 
 function notifyMissingPath(missingPath: string): void {
+  showToast(`Folder no longer exists — refreshing\n${missingPath}`, 2000, "error");
+}
+
+export function showToast(message: string, durationMs: number = 3000, kind: "info" | "error" = "info"): void {
   const wrap = document.getElementById("panes-wrap");
   if (!wrap) return;
   // Spam-click safety.
   wrap.querySelectorAll(":scope > .repos-toast").forEach(el => el.remove());
   const toast = document.createElement("div");
-  toast.className = "repos-toast";
-  toast.textContent = `Folder no longer exists — refreshing\n${missingPath}`;
+  toast.className = kind === "error" ? "repos-toast toast-error" : "repos-toast";
+  toast.textContent = message;
   wrap.appendChild(toast);
-  window.setTimeout(() => toast.remove(), 2000);
+  window.setTimeout(() => toast.remove(), durationMs);
 }

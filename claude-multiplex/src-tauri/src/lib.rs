@@ -1,3 +1,5 @@
+pub mod app_info;
+pub mod claude_detect;
 pub mod commands;
 pub mod dispatch;
 pub mod hook_server;
@@ -16,6 +18,9 @@ pub mod scrollback;
 pub mod settings;
 pub mod settings_patcher;
 pub mod state_store;
+pub mod start_menu;
+pub mod taskbar;
+pub mod terminal;
 pub mod test_utils;
 pub mod tracing_init;
 
@@ -34,6 +39,9 @@ pub fn run() {
             #[cfg(feature = "test-utils")]
             {
                 tauri::generate_handler![
+                    crate::app_info::get_app_info,
+                    crate::app_info::get_log_dir,
+                    crate::claude_detect::detect_claude_cli,
                     commands::spawn_pty,
                     commands::pty_write,
                     commands::pty_resize,
@@ -65,11 +73,18 @@ pub fn run() {
                     crate::repos::open_in_file_explorer,
                     crate::tray::set_attention_count,
                     crate::tray::_last_attention_count_for_test,
+                    crate::terminal::open_terminal,
+                    crate::terminal::_last_terminal_spawn_for_test,
+                    crate::taskbar::flash_taskbar,
+                    crate::claude_detect::_force_claude_detection_for_test,
                 ]
             }
             #[cfg(not(feature = "test-utils"))]
             {
                 tauri::generate_handler![
+                    crate::app_info::get_app_info,
+                    crate::app_info::get_log_dir,
+                    crate::claude_detect::detect_claude_cli,
                     commands::spawn_pty,
                     commands::pty_write,
                     commands::pty_resize,
@@ -99,6 +114,8 @@ pub fn run() {
                     crate::repos::path_exists,
                     crate::repos::open_in_file_explorer,
                     crate::tray::set_attention_count,
+                    crate::terminal::open_terminal,
+                    crate::taskbar::flash_taskbar,
                 ]
             }
         })
@@ -117,6 +134,37 @@ pub fn run() {
             app.manage(crate::tracing_init::HeldGuard(guard));
 
             tracing::info!("setup: tracing subscriber initialized");
+
+            // Plan 11: register AppUserModelID so Windows toast notifications
+            // attribute to claude-multiplex (and don't get silently dropped on
+            // portable builds without an installer-registered shortcut).
+            #[cfg(target_os = "windows")]
+            unsafe {
+                use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+                let aumid: Vec<u16> = "com.claudemultiplex.app\0".encode_utf16().collect();
+                let hr = SetCurrentProcessExplicitAppUserModelID(aumid.as_ptr());
+                if hr != 0 {
+                    tracing::warn!(hr, "SetCurrentProcessExplicitAppUserModelID failed");
+                } else {
+                    tracing::info!("AppUserModelID registered: com.claudemultiplex.app");
+                }
+            }
+
+            // Plan 11 T39: install/refresh the Start Menu shortcut with the
+            // AUMID baked in as a shell property.  Without this the OS drops
+            // toasts on portable (non-installed) builds.  Run on a thread so
+            // it never blocks startup.
+            #[cfg(target_os = "windows")]
+            {
+                std::thread::spawn(|| {
+                    const AUMID: &str = "com.claudemultiplex.app";
+                    match crate::start_menu::install_or_refresh_shortcut(AUMID) {
+                        Ok(true)  => tracing::info!("start_menu: shortcut created/updated"),
+                        Ok(false) => tracing::info!("start_menu: shortcut already up-to-date"),
+                        Err(e)    => tracing::warn!(error = %e, "start_menu: shortcut install failed (best-effort)"),
+                    }
+                });
+            }
 
             let app_handle = app.handle().clone();
             let store: tauri::State<Arc<Store>> = app.state();

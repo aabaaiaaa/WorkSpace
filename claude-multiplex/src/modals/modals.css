@@ -14,6 +14,8 @@
   padding: 16px;
   min-width: 360px;
   max-width: 480px;
+  max-height: 90vh;
+  overflow-y: auto;
   color: #d4d4d4;
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.5);
   font-family: system-ui, sans-serif;
@@ -211,6 +213,37 @@
   border-color: #5fa;
 }
 
+/* Plan 11: Advanced <details> wrapper */
+.advanced {
+  border-top: 1px solid #444;
+  padding-top: 8px;
+  margin-top: 8px;
+}
+.advanced > summary {
+  cursor: pointer;
+  user-select: none;
+  padding: 4px 0;
+  font-weight: 600;
+}
+.advanced[open] > summary {
+  margin-bottom: 8px;
+}
+
+/* Plan 11 Task 8: version footer + help text */
+.settings-version-footer {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid #444;
+  color: #888;
+  font-size: 0.85em;
+  text-align: center;
+}
+.settings-help {
+  color: #888;
+  font-size: 0.85em;
+  padding: 2px 0 8px 0;
+}
+
 /* Plan 9: Scan roots section */
 .section-title .refresh-all {
   margin-left: 8px;
@@ -223,6 +256,39 @@
   cursor: pointer;
 }
 .section-title .refresh-all:hover { color: #fff; background: #222; }
+
+/* Plan 11: action button row inside Advanced (wizard / tutorial / log folder). */
+.advanced-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.advanced-actions button {
+  padding: 5px 10px;
+  background: #333;
+  color: #ddd;
+  border: 1px solid #555;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.advanced-actions button:hover { background: #3a3a3a; color: #fff; }
+.scan-roots-actions {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.scan-roots-actions button {
+  background: #2a2a2a;
+  color: #ccc;
+  border: 1px solid #444;
+  border-radius: 3px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-size: 11px;
+}
+.scan-roots-actions button:hover { background: #333; }
 .scan-roots-list { font-size: 12px; }
 .scan-roots-status {
   font-size: 11px;
@@ -254,3 +320,105 @@
   border-radius: 3px;
 }
 .scan-root-remove:hover { background: #3a2222; color: #d77; }
+
+/* Plan 11 Task 26: tutorial overlay */
+.tutorial-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  pointer-events: none;
+}
+.tutorial-spotlight {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 4px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.7);
+  outline: 2px solid #4a90e2;
+}
+.tutorial-tooltip {
+  position: absolute;
+  background: #2a2a2a;
+  border: 1px solid #444;
+  border-radius: 6px;
+  padding: 12px 16px;
+  max-width: 360px;
+  color: #ddd;
+  pointer-events: auto;
+  z-index: 201;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+}
+.tutorial-title {
+  font-weight: 600;
+  margin-bottom: 6px;
+  font-size: 1.05em;
+}
+.tutorial-body {
+  margin-bottom: 12px;
+  line-height: 1.4;
+  font-size: 0.95em;
+}
+.tutorial-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.tutorial-buttons button {
+  padding: 4px 12px;
+  border: 1px solid #555;
+  background: #333;
+  color: #ddd;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.tutorial-buttons .tutorial-next {
+  background: #0a5;
+  border-color: #0a5;
+}
+.tutorial-buttons .tutorial-next:hover {
+  background: #0c6;
+}
+.tutorial-buttons .tutorial-skip:hover {
+  background: #444;
+}
+
+/* Plan 11 Task 13: wizard modal */
+.wizard-backdrop {
+  z-index: 100;
+}
+.wizard-modal {
+  width: 560px;
+  max-width: 90vw;
+  padding: 16px;
+}
+.wizard-progress {
+  font-size: 0.85em;
+  color: #888;
+  margin-bottom: 12px;
+}
+.wizard-step-container {
+  min-height: 200px;
+}
+.wizard-footer {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #444;
+}
+.wizard-cancel {
+  margin-right: auto;
+}
+.wizard-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0;
+}
+.wizard-row > span {
+  flex: 0 0 180px;
+}
+.wizard-row > select,
+.wizard-row > input {
+  flex: 1;
+}

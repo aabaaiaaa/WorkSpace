@@ -2,6 +2,9 @@
 node_modules/
 target/
 dist/
+# Ignore the staging directory but track the release zips themselves so users
+# can download v0.1.0+ directly from the repo without a separate release host.
+dist-release/*/
 *.log
 .DS_Store
 Thumbs.db

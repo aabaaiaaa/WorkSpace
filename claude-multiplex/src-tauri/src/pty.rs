@@ -38,6 +38,15 @@ pub fn spawn(
     if !cwd.is_empty() {
         command.cwd(cwd);
     }
+    // portable-pty's CommandBuilder switches to a fresh empty env block as
+    // soon as `.env()` is called even once — so child processes lose PATH /
+    // USERPROFILE / APPDATA / HOME unless we explicitly re-populate from the
+    // parent. Without these, native CLIs like claude.exe fail at DLL/Node
+    // init with STATUS_DLL_INIT_FAILED (0xc0000142). Inherit parent env first;
+    // caller-supplied vars override.
+    for (k, v) in std::env::vars() {
+        command.env(k, v);
+    }
     for (k, v) in env {
         command.env(k, v);
     }
@@ -54,7 +63,13 @@ pub fn spawn(
         .ok_or_else(|| anyhow::anyhow!("could not get PTY child PID"))?;
     tracing::info!(pid, cmd = %cmd, "pty child spawned");
     let job = Arc::new(JobHandle::new()?);
-    job.assign_pid(pid)?;
+    // Best-effort: some EDR / AV products deny `OpenProcess` even on
+    // freshly-spawned children, which would otherwise abort the entire spawn.
+    // Without job-object assignment we lose kill-on-close cleanup of
+    // descendants, but the session itself works fine.
+    if let Err(e) = job.assign_pid(pid) {
+        tracing::warn!(pid, error = ?e, "job assign_pid failed; descendants will not be auto-cleaned");
+    }
 
     let writer = pair.master.take_writer()?;
     let mut reader = pair.master.try_clone_reader()?;

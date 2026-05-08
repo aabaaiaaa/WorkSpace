@@ -209,6 +209,22 @@ html, body {
   outline: 1px solid #5fa;
   outline-offset: -2px;
 }
+/* Plan 11: flash the pane outline when its session enters a user-turn state.
+   Animates border-color + inset box-shadow exactly like .pane.focused does,
+   so all four sides light up over xterm's canvas. */
+.pane.attention-flash {
+  animation: cmx-pane-attention-flash 0.6s ease-in-out 0s 8;
+}
+@keyframes cmx-pane-attention-flash {
+  0%, 100% {
+    border-color: #444;
+    box-shadow: 0 0 0 0 rgba(255, 170, 50, 0) inset;
+  }
+  50% {
+    border-color: rgba(255, 170, 50, 0.95);
+    box-shadow: 0 0 0 1px rgba(255, 170, 50, 0.95) inset;
+  }
+}
 
 .session-row.resumable { opacity: 0.65; }
 .session-row.resumable .row-status-text {
@@ -373,6 +389,52 @@ html, body {
   flex-direction: column;
   width: var(--cmx-sidebar-width, 250px);
   flex: 0 0 var(--cmx-sidebar-width, 250px);
+  position: relative;
+}
+
+/* Plan 11: collapsible sidebar — toggle lives at the top of the sidebar. */
+.sidebar-header {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 6px 0 6px;
+  flex: 0 0 auto;
+}
+.sidebar-toggle {
+  background: transparent;
+  color: #aaa;
+  border: 0;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 13px;
+  border-radius: 3px;
+  padding: 0;
+}
+.sidebar-toggle:hover {
+  background: #333;
+  color: #fff;
+}
+
+#sidebar.collapsed {
+  width: 36px !important;
+  min-width: 36px !important;
+  flex: 0 0 36px !important;
+  overflow: hidden;
+}
+#sidebar.collapsed > .sidebar-header {
+  justify-content: center;
+  padding: 4px 0 0 0;
+}
+#sidebar.collapsed > #repos-panel,
+#sidebar.collapsed > #sessions-panel,
+#sidebar.collapsed > .resize-handle.vertical {
+  display: none;
+}
+#sidebar.collapsed + .resize-handle.horizontal {
+  display: none;
 }
 
 .side-panel {
@@ -522,14 +584,16 @@ html, body {
 }
 .resize-handle.horizontal:hover { background: #5fa; }
 
-/* Plan 10: missing-path toast in the panes area */
+/* Plan 10: in-app toast (was originally for missing-path errors; Plan 11
+   reused for notifications & spawn errors). Default styling is informational
+   green; .toast-error overrides to red for actual error toasts. */
 .repos-toast {
   position: absolute;
   bottom: 16px;
   right: 16px;
-  background: rgba(60, 30, 30, 0.95);
+  background: rgba(20, 60, 35, 0.95);
   color: #fff;
-  border: 1px solid #c33;
+  border: 1px solid #4a8;
   border-radius: 4px;
   padding: 8px 12px;
   font-size: 12px;
@@ -539,6 +603,10 @@ html, body {
   pointer-events: none;
   z-index: 1100;
   animation: cmx-repos-toast-fade 2s ease-out forwards;
+}
+.repos-toast.toast-error {
+  background: rgba(60, 30, 30, 0.95);
+  border-color: #c33;
 }
 @keyframes cmx-repos-toast-fade {
   0%   { opacity: 0; transform: translateY(8px); }
@@ -567,7 +635,8 @@ html, body {
   border-color: #5fa;
 }
 
-/* Plan 10: Open-in-Explorer hover button (left of the remove btn) */
+/* Plan 10: Open-in-Explorer hover button (left of the remove btn on repo-row;
+   rightmost button on dir-row which has no remove btn) */
 .repo-row .open-explorer-btn {
   position: absolute;
   top: 4px;
@@ -589,5 +658,77 @@ html, body {
   padding: 0;
   z-index: 10;
 }
-.repo-row:hover .open-explorer-btn { opacity: 1; }
-.repo-row .open-explorer-btn:hover { color: #fff; background: #444; }
+.dir-row .open-explorer-btn {
+  position: absolute;
+  top: 4px;
+  right: 24px;
+  width: 16px;
+  height: 16px;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid #555;
+  border-radius: 3px;
+  color: #aaa;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  z-index: 10;
+}
+.repo-row:hover .open-explorer-btn,
+.dir-row:hover .open-explorer-btn { opacity: 1; }
+.repo-row .open-explorer-btn:hover,
+.dir-row .open-explorer-btn:hover { color: #fff; background: #444; }
+
+/* Plan 11: Open Terminal hover button (between ↗ and − on repo-row;
+   left of ↗ on dir-row which has no remove btn) */
+.repo-row .open-terminal-btn {
+  position: absolute;
+  top: 4px;
+  right: 44px;
+  width: 16px;
+  height: 16px;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid #555;
+  border-radius: 3px;
+  color: #aaa;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  z-index: 10;
+}
+.dir-row .open-terminal-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 16px;
+  height: 16px;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid #555;
+  border-radius: 3px;
+  color: #aaa;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  z-index: 10;
+}
+.repo-row:hover .open-terminal-btn,
+.dir-row:hover .open-terminal-btn { opacity: 1; }
+.repo-row .open-terminal-btn:hover,
+.dir-row .open-terminal-btn:hover { color: #fff; background: #444; }

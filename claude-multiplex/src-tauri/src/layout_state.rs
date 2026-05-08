@@ -32,6 +32,8 @@ pub struct LayoutState {
     pub current_page: u32,
     #[serde(rename = "hiddenSessions", default)]
     pub hidden_sessions: Vec<String>,
+    #[serde(rename = "sidebarCollapsed", default)]
+    pub sidebar_collapsed: bool,
 }
 
 impl Default for LayoutState {
@@ -41,6 +43,7 @@ impl Default for LayoutState {
             assignments: Vec::new(),
             current_page: 0,
             hidden_sessions: Vec::new(),
+            sidebar_collapsed: false,
         }
     }
 }
@@ -99,6 +102,7 @@ mod tests {
                 ],
                 current_page: 2,
                 hidden_sessions: vec![],
+                sidebar_collapsed: false,
             };
             save(&s).expect("save");
             let loaded = load().expect("load");
@@ -124,6 +128,7 @@ mod tests {
             assignments: vec![],
             current_page: 0,
             hidden_sessions: vec![],
+            sidebar_collapsed: false,
         };
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains("\"fixed_2x2\""),
@@ -138,6 +143,7 @@ mod tests {
                 assignments: vec![Some("a".to_string())],
                 current_page: 0,
                 hidden_sessions: vec!["a".to_string(), "b".to_string()],
+                sidebar_collapsed: false,
             };
             save(&s).expect("save");
             let loaded = load().expect("load");
@@ -154,6 +160,29 @@ mod tests {
             std::fs::write(&p, pre_plan_10).unwrap();
             let s = load().expect("load");
             assert!(s.hidden_sessions.is_empty());
+        });
+    }
+
+    #[test]
+    fn sidebar_collapsed_round_trips() {
+        with_tmp_local_appdata(|| {
+            let mut s = LayoutState::default();
+            s.sidebar_collapsed = true;
+            save(&s).expect("save");
+            let loaded = load().expect("load");
+            assert_eq!(loaded.sidebar_collapsed, true);
+        });
+    }
+
+    #[test]
+    fn pre_plan_11_layout_defaults_sidebar_expanded() {
+        with_tmp_local_appdata(|| {
+            let p = path().unwrap();
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            let json = r#"{"mode":"auto","assignments":[],"currentPage":0,"hiddenSessions":[]}"#;
+            std::fs::write(&p, json).unwrap();
+            let loaded = load().expect("load");
+            assert_eq!(loaded.sidebar_collapsed, false);
         });
     }
 }

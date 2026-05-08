@@ -13,6 +13,7 @@ import { openNewSessionModal } from "./modals/new_session";
 import { openSettingsModal } from "./modals/settings";
 import * as layout from "./layout";
 import type { LayoutMode } from "./layout";
+import { isSidebarCollapsed, setSidebarCollapsed } from "./layout";
 import * as reposPanel from "./panels/repos";
 import { hydrateResizeHandles } from "./panels/resize_handles";
 
@@ -72,6 +73,23 @@ window.addEventListener("DOMContentLoaded", async () => {
     removeSession(e.payload.session_id);
   });
 
+  // Plan 11 (T15 + T26): open wizard on first launch, then tutorial when not yet completed.
+  try {
+    let settings = await invoke<{ wizard_completed?: boolean; tutorial_completed?: boolean }>("get_settings");
+    if (!settings.wizard_completed) {
+      const { openWizardModal } = await import("./modals/wizard");
+      await openWizardModal("first-launch");
+      // Re-fetch — wizard may have flipped wizard_completed=true.
+      settings = await invoke<{ wizard_completed?: boolean; tutorial_completed?: boolean }>("get_settings");
+    }
+    if (!settings.tutorial_completed) {
+      const { openTutorial } = await import("./modals/tutorial");
+      await openTutorial("first-launch");
+    }
+  } catch (e) {
+    console.warn("first-launch flow failed:", e);
+  }
+
   // Hydrate from backend (after WebView reloads, the Rust process still has the
   // Store; rebuild SessionEntry + xterm for each).
   await hydrateFromBackend();
@@ -89,14 +107,15 @@ window.addEventListener("DOMContentLoaded", async () => {
       { scanBtn: reposScanBtn, addBtn: reposAddBtn, newSessionBtn: reposNewBtn },
       async cwd => {
         try {
-          let settings: { default_args?: string[]; default_model?: string };
+          let settings: { default_args?: string[]; default_model?: string; default_effort?: string };
           try {
-            settings = await invoke<{ default_args: string[]; default_model: string }>("get_settings");
+            settings = await invoke<{ default_args: string[]; default_model: string; default_effort: string }>("get_settings");
           } catch {
-            settings = { default_args: [], default_model: "" };
+            settings = { default_args: [], default_model: "", default_effort: "" };
           }
           const args: string[] = [];
           if (settings.default_model) args.push("--model", settings.default_model);
+          if (settings.default_effort) args.push("--effort", settings.default_effort);
           if (settings.default_args) args.push(...settings.default_args);
           await invoke<string>("spawn_pty", {
             cmd: "",
@@ -108,6 +127,7 @@ window.addEventListener("DOMContentLoaded", async () => {
           });
         } catch (e) {
           console.warn("spawn_pty failed:", e);
+          reposPanel.showToast(`Spawn failed: ${e}`, 5000, "error");
         }
       },
     );
@@ -117,6 +137,28 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   // Plan 6: hydrate layout state and reconcile panes.
   await layout.hydrateLayoutState(panes);
+
+  // Plan 11: collapsible sidebar — apply persisted state immediately after hydrate.
+  const sidebarEl = document.getElementById("sidebar")!;
+  const toggleBtn = document.getElementById("sidebar-toggle") as HTMLButtonElement;
+
+  function applyCollapsed(collapsed: boolean) {
+    sidebarEl.classList.toggle("collapsed", collapsed);
+    toggleBtn.textContent = collapsed ? "▶" : "◀";
+    toggleBtn.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  }
+  applyCollapsed(isSidebarCollapsed());
+
+  toggleBtn.addEventListener("click", () => {
+    const next = !sidebarEl.classList.contains("collapsed");
+    applyCollapsed(next);
+    setSidebarCollapsed(next);
+    // After CSS reflow, dispatch a resize so xterm FitAddon recalculates
+    // each pane's cols/rows for the new panes-wrap width.
+    requestAnimationFrame(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+  });
 
   // Plan 10: install the test API BEFORE notifications so notifications.ts
   // can record into the (test-only) log. Production builds tree-shake this away.
