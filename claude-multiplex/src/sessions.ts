@@ -365,6 +365,12 @@ export async function mountAndResumeSession(sessionId: string): Promise<void> {
   entry.termHandle = termHandle;
   entry.unlistens = { data: unlistenData, exit: unlistenExit, state: unlistenState };
 
+  // Plan 11: refit after the upgraded paneEl is in the DOM with its grid-slot
+  // dimensions, so xterm cols/rows match the actual pane width.
+  requestAnimationFrame(() => {
+    try { termHandle.fit.fit(); } catch { /* no-op */ }
+  });
+
   // Trigger backend resume — backend spawns PTY, dispatches ResumeClicked.
   try {
     await invoke("resume_session", { sessionId });

@@ -5,6 +5,7 @@ import {
   sendNotification as sendNotificationRaw,
 } from "@tauri-apps/plugin-notification";
 import { findSession, getAllSessions } from "./sessions";
+import { showToast } from "./panels/repos";
 
 interface SettingsLike {
   notify_mode: string;
@@ -25,6 +26,11 @@ function sendNotification(args: { title: string; body: string }): void {
   if (test?.notificationsLog) {
     test.notificationsLog.push({ title: args.title, body: args.body });
   }
+  // Plan 11: in-app fallback toast — Windows silently drops OS toasts from
+  // portable builds with no installer-registered Start Menu shortcut backing
+  // the AUMID. Always show the in-app toast so users see notifications
+  // regardless of OS toast delivery.
+  showToast(`${args.title} — ${args.body}`, 6000);
   if (!permissionGranted) return;
   try {
     sendNotificationRaw(args);
