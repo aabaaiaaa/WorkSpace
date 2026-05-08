@@ -840,6 +840,7 @@ mod tests {
                 terminal_cmd: "cmd.exe".to_string(),
                 terminal_args: Vec::new(),
                 wizard_completed: false,
+                tutorial_completed: false,
             };
             crate::settings::save(&s).expect("save settings");
             assert_eq!(resolve_cmd(""), "fake-claude.exe");

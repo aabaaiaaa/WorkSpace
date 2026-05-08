@@ -30,6 +30,8 @@ pub struct Settings {
     pub terminal_args: Vec<String>,
     #[serde(default)]
     pub wizard_completed: bool,
+    #[serde(default)]
+    pub tutorial_completed: bool,
 }
 
 fn default_cmd_value() -> String { "claude".to_string() }
@@ -49,6 +51,7 @@ impl Default for Settings {
             terminal_cmd: default_terminal_cmd(),
             terminal_args: Vec::new(),
             wizard_completed: false,
+            tutorial_completed: false,
         }
     }
 }
@@ -110,6 +113,7 @@ mod tests {
                 terminal_cmd: "wt.exe".to_string(),
                 terminal_args: vec!["-d".to_string(), ".".to_string()],
                 wizard_completed: true,
+                tutorial_completed: true,
             };
             save(&s).expect("save");
             let loaded = load().expect("load");
@@ -162,6 +166,31 @@ mod tests {
             assert_eq!(loaded.terminal_cmd, "cmd.exe");
             assert_eq!(loaded.terminal_args, Vec::<String>::new());
             assert_eq!(loaded.wizard_completed, false);
+        });
+    }
+
+    #[test]
+    fn tutorial_completed_round_trips() {
+        with_tmp_local_appdata(|| {
+            let mut s = Settings::default();
+            assert_eq!(s.tutorial_completed, false);
+            s.tutorial_completed = true;
+            save(&s).expect("save");
+            let loaded = load().expect("load");
+            assert_eq!(loaded.tutorial_completed, true);
+        });
+    }
+
+    #[test]
+    fn pre_plan_26_settings_default_tutorial_completed() {
+        with_tmp_local_appdata(|| {
+            let p = path().unwrap();
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            // JSON without tutorial_completed — should default to false.
+            let json = r#"{"default_cmd":"claude","default_model":"","default_args":[],"default_cwd":null,"default_auto_grid":"3x3","notify_mode":"unfocused","terminal_cmd":"cmd.exe","terminal_args":[],"wizard_completed":true}"#;
+            std::fs::write(&p, json).unwrap();
+            let loaded = load().expect("load");
+            assert_eq!(loaded.tutorial_completed, false);
         });
     }
 }

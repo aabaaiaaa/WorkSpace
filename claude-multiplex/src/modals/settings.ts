@@ -14,6 +14,7 @@ interface Settings {
   terminal_cmd: string;
   terminal_args: string[];
   wizard_completed: boolean;
+  tutorial_completed: boolean;
 }
 
 export async function openSettingsModal(): Promise<void> {
@@ -32,6 +33,7 @@ export async function openSettingsModal(): Promise<void> {
       terminal_cmd: "cmd.exe",
       terminal_args: [],
       wizard_completed: false,
+      tutorial_completed: false,
     };
   }
 
@@ -132,6 +134,14 @@ export async function openSettingsModal(): Promise<void> {
       openWizardModal("settings").catch(err => console.warn("wizard error:", err));
     });
 
+    // Tutorial button
+    const tutorialBtn = modal.querySelector("#run-tutorial-btn") as HTMLButtonElement;
+    tutorialBtn.addEventListener("click", async () => {
+      close();
+      const { openTutorial } = await import("./tutorial");
+      await openTutorial("settings");
+    });
+
     // Version footer
     try {
       const info = await invoke<{ version: string; sha: string; build_date: string }>("get_app_info");
@@ -164,6 +174,7 @@ export async function openSettingsModal(): Promise<void> {
         terminal_cmd: terminalCmdInput.value.trim() || "cmd.exe",
         terminal_args: parseWhitespaceArgs(terminalArgsInput.value),
         wizard_completed: settings.wizard_completed,
+        tutorial_completed: settings.tutorial_completed,
       };
 
       try {
@@ -253,7 +264,7 @@ function buildModal(settings: Settings): HTMLDivElement {
           <input type="text" data-field="cwd" value="${escapeHtml(settings.default_cwd ?? "")}" />
           <button class="browse">Browse…</button>
         </div>
-        <div class="helper">Pre-fills the New Session modal's cwd field.</div>
+        <div class="helper">Pre-fills the working directory field in the New Session modal.</div>
       </div>
       <div class="section-title">Hooks</div>
       <div class="hooks-status" data-status="missing">…</div>
@@ -264,6 +275,9 @@ function buildModal(settings: Settings): HTMLDivElement {
     </details>
     <div class="settings-row">
       <button id="run-wizard-btn" type="button">Run setup wizard…</button>
+    </div>
+    <div class="settings-row">
+      <button id="run-tutorial-btn" type="button">Run tutorial…</button>
     </div>
     <div class="settings-version-footer" id="version-footer">claude-multiplex …</div>
     <div class="section-divider"></div>

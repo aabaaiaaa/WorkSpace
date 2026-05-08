@@ -21,6 +21,7 @@ fn round_trip_preserves_all_fields() {
             terminal_cmd: "cmd.exe".to_string(),
             terminal_args: vec![],
             wizard_completed: false,
+            tutorial_completed: false,
         };
         settings::save(&s).expect("save");
         let loaded = settings::load().expect("load");

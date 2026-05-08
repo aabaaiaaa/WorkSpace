@@ -286,6 +286,66 @@
 }
 .scan-root-remove:hover { background: #3a2222; color: #d77; }
 
+/* Plan 11 Task 26: tutorial overlay */
+.tutorial-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  pointer-events: none;
+}
+.tutorial-spotlight {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 4px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.7);
+  outline: 2px solid #4a90e2;
+}
+.tutorial-tooltip {
+  position: absolute;
+  background: #2a2a2a;
+  border: 1px solid #444;
+  border-radius: 6px;
+  padding: 12px 16px;
+  max-width: 360px;
+  color: #ddd;
+  pointer-events: auto;
+  z-index: 201;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+}
+.tutorial-title {
+  font-weight: 600;
+  margin-bottom: 6px;
+  font-size: 1.05em;
+}
+.tutorial-body {
+  margin-bottom: 12px;
+  line-height: 1.4;
+  font-size: 0.95em;
+}
+.tutorial-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.tutorial-buttons button {
+  padding: 4px 12px;
+  border: 1px solid #555;
+  background: #333;
+  color: #ddd;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.tutorial-buttons .tutorial-next {
+  background: #0a5;
+  border-color: #0a5;
+}
+.tutorial-buttons .tutorial-next:hover {
+  background: #0c6;
+}
+.tutorial-buttons .tutorial-skip:hover {
+  background: #444;
+}
+
 /* Plan 11 Task 13: wizard modal */
 .wizard-backdrop {
   z-index: 100;

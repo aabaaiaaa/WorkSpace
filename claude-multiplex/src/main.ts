@@ -73,15 +73,21 @@ window.addEventListener("DOMContentLoaded", async () => {
     removeSession(e.payload.session_id);
   });
 
-  // Plan 11 (T15): open wizard on first launch when wizard_completed is false.
+  // Plan 11 (T15 + T26): open wizard on first launch, then tutorial when not yet completed.
   try {
-    const settings = await invoke<{ wizard_completed?: boolean }>("get_settings");
+    let settings = await invoke<{ wizard_completed?: boolean; tutorial_completed?: boolean }>("get_settings");
     if (!settings.wizard_completed) {
       const { openWizardModal } = await import("./modals/wizard");
       await openWizardModal("first-launch");
+      // Re-fetch — wizard may have flipped wizard_completed=true.
+      settings = await invoke<{ wizard_completed?: boolean; tutorial_completed?: boolean }>("get_settings");
+    }
+    if (!settings.tutorial_completed) {
+      const { openTutorial } = await import("./modals/tutorial");
+      await openTutorial("first-launch");
     }
   } catch (e) {
-    console.warn("first-launch wizard check failed:", e);
+    console.warn("first-launch flow failed:", e);
   }
 
   // Hydrate from backend (after WebView reloads, the Rust process still has the
