@@ -19,16 +19,23 @@ if ($LASTEXITCODE -ne 0) { throw "npm run build failed" }
 npx tauri build --no-bundle
 if ($LASTEXITCODE -ne 0) { throw "tauri build failed" }
 
-# 3. Stage the release dir at repo-root/dist-release/...
+# 3. Hook helper binary (separate workspace bin — `tauri build` doesn't pick it up).
+cargo build --release --bin claude-multiplex-hook
+if ($LASTEXITCODE -ne 0) { throw "cargo build claude-multiplex-hook failed" }
+
+# 4. Stage the release dir at repo-root/dist-release/...
 $stageDir = "../dist-release/claude-multiplex-v$version-windows-x64"
 if (Test-Path $stageDir) { Remove-Item -Recurse -Force $stageDir }
 New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 
-Copy-Item "src-tauri/target/release/claude-multiplex.exe" "$stageDir/claude-multiplex.exe"
+# Note: the .exe target dir for the workspace lives at <repo-root>/claude-multiplex/target,
+# not src-tauri/target. cargo tauri build outputs there too.
+Copy-Item "target/release/claude-multiplex.exe" "$stageDir/claude-multiplex.exe"
+Copy-Item "target/release/claude-multiplex-hook.exe" "$stageDir/claude-multiplex-hook.exe"
 Copy-Item "../LICENSE" "$stageDir/LICENSE"
 Copy-Item "../docs/release-readme.md" "$stageDir/README.md"
 
-# 4. Zip.
+# 5. Zip.
 $zipPath = "$stageDir.zip"
 if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
 Compress-Archive -Path "$stageDir/*" -DestinationPath $zipPath

@@ -590,8 +590,7 @@ fn home_dir_path() -> Result<PathBuf, String> {
 }
 
 fn helper_exe_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    // In dev, the workspace target dir holds the binary; in prod, Tauri sidecar resolution returns it.
-    // For Plan 2, fall back to a workspace-relative debug path when the resource path doesn't exist.
+    // 1. Tauri sidecar / resource resolution (production bundle path).
     let resource = app
         .path()
         .resource_dir()
@@ -600,7 +599,16 @@ fn helper_exe_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     if resource.exists() {
         return Ok(resource);
     }
-    // Dev fallback: workspace target/debug. Layout assumption: CARGO_MANIFEST_DIR is
+    // 2. Plan 11 portable build: helper binary sits next to the main exe.
+    if let Ok(main_exe) = std::env::current_exe() {
+        if let Some(dir) = main_exe.parent() {
+            let next_to = dir.join("claude-multiplex-hook.exe");
+            if next_to.exists() {
+                return Ok(next_to);
+            }
+        }
+    }
+    // 3. Dev fallback: workspace target/debug. Layout assumption: CARGO_MANIFEST_DIR is
     // claude-multiplex/src-tauri so .. lands on the workspace root.
     let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".to_string());
     let dev = Path::new(&manifest)
