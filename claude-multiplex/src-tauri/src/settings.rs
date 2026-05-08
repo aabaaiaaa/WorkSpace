@@ -26,7 +26,7 @@ pub struct Settings {
     pub notify_mode: String,
     #[serde(default = "default_terminal_cmd")]
     pub terminal_cmd: String,
-    #[serde(default)]
+    #[serde(default = "default_terminal_args")]
     pub terminal_args: Vec<String>,
     #[serde(default)]
     pub wizard_completed: bool,
@@ -37,7 +37,33 @@ pub struct Settings {
 fn default_cmd_value() -> String { "claude".to_string() }
 fn default_auto_grid_value() -> String { "3x3".to_string() }
 fn default_notify_mode() -> String { "unfocused".to_string() }
-fn default_terminal_cmd() -> String { "cmd.exe".to_string() }
+
+fn default_terminal_cmd() -> String { detect_terminal().0 }
+fn default_terminal_args() -> Vec<String> { detect_terminal().1 }
+
+/// Probe PATH for the best terminal in priority order:
+/// Windows Terminal (wt.exe) → PowerShell 7+ (pwsh.exe) → Windows PowerShell
+/// (powershell.exe) → cmd.exe. Returns (cmd, args) so wt opens at the
+/// configured cwd via `-d .`.
+fn detect_terminal() -> (String, Vec<String>) {
+    fn on_path(name: &str) -> bool {
+        std::process::Command::new("where")
+            .arg(name)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+    if on_path("wt.exe") {
+        return ("wt.exe".to_string(), vec!["-d".to_string(), ".".to_string()]);
+    }
+    if on_path("pwsh.exe") {
+        return ("pwsh.exe".to_string(), Vec::new());
+    }
+    if on_path("powershell.exe") {
+        return ("powershell.exe".to_string(), Vec::new());
+    }
+    ("cmd.exe".to_string(), Vec::new())
+}
 
 impl Default for Settings {
     fn default() -> Self {
@@ -49,7 +75,7 @@ impl Default for Settings {
             default_auto_grid: default_auto_grid_value(),
             notify_mode: default_notify_mode(),
             terminal_cmd: default_terminal_cmd(),
-            terminal_args: Vec::new(),
+            terminal_args: default_terminal_args(),
             wizard_completed: false,
             tutorial_completed: false,
         }
@@ -163,8 +189,11 @@ mod tests {
             let json = r#"{"default_cmd":"claude","default_model":"","default_args":[],"default_cwd":null,"default_auto_grid":"3x3","notify_mode":"unfocused"}"#;
             std::fs::write(&p, json).unwrap();
             let loaded = load().expect("load");
-            assert_eq!(loaded.terminal_cmd, "cmd.exe");
-            assert_eq!(loaded.terminal_args, Vec::<String>::new());
+            // terminal_cmd default is environment-dependent (auto-detect probes
+            // wt.exe → pwsh.exe → powershell.exe → cmd.exe). Just verify the
+            // detection picked SOMETHING reasonable.
+            let known: &[&str] = &["wt.exe", "pwsh.exe", "powershell.exe", "cmd.exe"];
+            assert!(known.contains(&loaded.terminal_cmd.as_str()), "got {}", loaded.terminal_cmd);
             assert_eq!(loaded.wizard_completed, false);
         });
     }

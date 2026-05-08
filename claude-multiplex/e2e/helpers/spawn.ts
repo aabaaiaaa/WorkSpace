@@ -49,6 +49,11 @@ export function writeTestSettings(opts: {
     default_model: "",
     default_args: opts.defaultArgs ?? [],
     default_cwd: opts.defaultCwd ?? null,
+    // Plan 11: pin terminal_cmd / terminal_args so the auto-detect default
+    // (wt.exe → pwsh.exe → cmd.exe) doesn't make assertion behaviour
+    // host-dependent.
+    terminal_cmd: "cmd.exe",
+    terminal_args: [],
   };
   fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
   fs.writeFileSync(settingsPath(), JSON.stringify(settings));
