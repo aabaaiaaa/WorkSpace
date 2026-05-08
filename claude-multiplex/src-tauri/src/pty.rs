@@ -38,6 +38,15 @@ pub fn spawn(
     if !cwd.is_empty() {
         command.cwd(cwd);
     }
+    // portable-pty's CommandBuilder switches to a fresh empty env block as
+    // soon as `.env()` is called even once — so child processes lose PATH /
+    // USERPROFILE / APPDATA / HOME unless we explicitly re-populate from the
+    // parent. Without these, native CLIs like claude.exe fail at DLL/Node
+    // init with STATUS_DLL_INIT_FAILED (0xc0000142). Inherit parent env first;
+    // caller-supplied vars override.
+    for (k, v) in std::env::vars() {
+        command.env(k, v);
+    }
     for (k, v) in env {
         command.env(k, v);
     }
