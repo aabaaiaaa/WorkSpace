@@ -276,20 +276,31 @@ function buildModal(settings: Settings): HTMLDivElement {
         </div>
         <div class="helper">Pre-fills the working directory field in the New Session modal.</div>
       </div>
-      <div class="section-title">Hooks</div>
-      <div class="hooks-status" data-status="missing">…</div>
-      <div class="hooks-actions">
-        <button data-action="install-hooks">Install</button>
-        <button data-action="uninstall-hooks">Uninstall</button>
+      <div class="field">
+        <label>Hooks</label>
+        <div class="hooks-status" data-status="missing">…</div>
+        <div class="hooks-actions">
+          <button data-action="install-hooks">Install</button>
+          <button data-action="uninstall-hooks">Uninstall</button>
+        </div>
+        <div class="helper">Hooks let claude-multiplex track session state from Claude Code's lifecycle events.</div>
       </div>
-      <div class="section-title">Scan roots <button class="refresh-all" type="button">Refresh all</button></div>
-      <div class="scan-roots-status" hidden></div>
-      <div class="scan-roots-list">…</div>
-      <div class="section-title">Tools</div>
-      <div class="advanced-actions">
-        <button id="run-wizard-btn" type="button">Run setup wizard…</button>
-        <button id="run-tutorial-btn" type="button">Run tutorial…</button>
-        <button id="open-log-folder-btn" type="button">Open log folder</button>
+      <div class="field">
+        <label>Scan roots</label>
+        <div class="scan-roots-actions">
+          <button class="refresh-all" type="button">Refresh all</button>
+        </div>
+        <div class="scan-roots-status" hidden></div>
+        <div class="scan-roots-list">…</div>
+        <div class="helper">Folders scanned for repos. Click <code>×</code> to remove.</div>
+      </div>
+      <div class="field">
+        <label>Tools</label>
+        <div class="advanced-actions">
+          <button id="run-wizard-btn" type="button">Run setup wizard…</button>
+          <button id="run-tutorial-btn" type="button">Run tutorial…</button>
+          <button id="open-log-folder-btn" type="button">Open log folder</button>
+        </div>
       </div>
     </details>
     <div class="settings-version-footer" id="version-footer">claude-multiplex …</div>

@@ -16,18 +16,35 @@ pub struct TerminalSpawn {
     pub cwd: String,
 }
 
+/// Substitute literal `.` and `{cwd}` tokens in `args` with `cwd`. Lets
+/// users configure wt.exe with `-d .` or `-d {cwd}` and have Windows Terminal
+/// open at the right path even though wt.exe forwards via IPC and ignores
+/// its own process working directory.
+fn substitute_cwd(args: &[String], cwd: &str) -> Vec<String> {
+    args.iter()
+        .map(|a| {
+            if a == "." || a == "{cwd}" {
+                cwd.to_string()
+            } else {
+                a.replace("{cwd}", cwd)
+            }
+        })
+        .collect()
+}
+
 #[tauri::command]
 pub fn open_terminal(path: String) -> Result<(), String> {
     if !std::path::Path::new(&path).exists() {
         return Err(format!("path does not exist: {path}"));
     }
     let s = crate::settings::load().map_err(|e| format!("load settings: {e}"))?;
+    let resolved_args = substitute_cwd(&s.terminal_args, &path);
 
     #[cfg(feature = "test-utils")]
     {
         *LAST_SPAWN.lock().unwrap() = Some(TerminalSpawn {
             cmd: s.terminal_cmd.clone(),
-            args: s.terminal_args.clone(),
+            args: resolved_args.clone(),
             cwd: path.clone(),
         });
         // Don't actually spawn in test builds — flake risk.
@@ -37,9 +54,29 @@ pub fn open_terminal(path: String) -> Result<(), String> {
     #[cfg(not(feature = "test-utils"))]
     {
         let mut cmd = Command::new(&s.terminal_cmd);
-        cmd.args(&s.terminal_args).current_dir(&path);
+        cmd.args(&resolved_args).current_dir(&path);
         cmd.spawn().map_err(|e| format!("spawn failed: {e}"))?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn substitute_dot_with_cwd() {
+        let args = vec!["-d".to_string(), ".".to_string()];
+        assert_eq!(substitute_cwd(&args, "C:\\foo"), vec!["-d", "C:\\foo"]);
+    }
+    #[test]
+    fn substitute_token_with_cwd() {
+        let args = vec!["--cwd".to_string(), "{cwd}/sub".to_string()];
+        assert_eq!(substitute_cwd(&args, "C:\\foo"), vec!["--cwd", "C:\\foo/sub"]);
+    }
+    #[test]
+    fn passthrough_unrelated_args() {
+        let args = vec!["--no-color".to_string()];
+        assert_eq!(substitute_cwd(&args, "C:\\foo"), vec!["--no-color"]);
     }
 }
 
