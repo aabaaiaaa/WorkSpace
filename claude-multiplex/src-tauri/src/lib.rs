@@ -38,6 +38,7 @@ pub fn run() {
             {
                 tauri::generate_handler![
                     crate::app_info::get_app_info,
+                    crate::app_info::get_log_dir,
                     crate::claude_detect::detect_claude_cli,
                     commands::spawn_pty,
                     commands::pty_write,
@@ -79,6 +80,7 @@ pub fn run() {
             {
                 tauri::generate_handler![
                     crate::app_info::get_app_info,
+                    crate::app_info::get_log_dir,
                     crate::claude_detect::detect_claude_cli,
                     commands::spawn_pty,
                     commands::pty_write,
@@ -128,6 +130,21 @@ pub fn run() {
             app.manage(crate::tracing_init::HeldGuard(guard));
 
             tracing::info!("setup: tracing subscriber initialized");
+
+            // Plan 11: register AppUserModelID so Windows toast notifications
+            // attribute to claude-multiplex (and don't get silently dropped on
+            // portable builds without an installer-registered shortcut).
+            #[cfg(target_os = "windows")]
+            unsafe {
+                use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+                let aumid: Vec<u16> = "com.claudemultiplex.app\0".encode_utf16().collect();
+                let hr = SetCurrentProcessExplicitAppUserModelID(aumid.as_ptr());
+                if hr != 0 {
+                    tracing::warn!(hr, "SetCurrentProcessExplicitAppUserModelID failed");
+                } else {
+                    tracing::info!("AppUserModelID registered: com.claudemultiplex.app");
+                }
+            }
 
             let app_handle = app.handle().clone();
             let store: tauri::State<Arc<Store>> = app.state();

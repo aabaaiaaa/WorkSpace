@@ -142,6 +142,17 @@ export async function openSettingsModal(): Promise<void> {
       await openTutorial("settings");
     });
 
+    // Open log folder button
+    const openLogBtn = modal.querySelector("#open-log-folder-btn") as HTMLButtonElement;
+    openLogBtn.addEventListener("click", async () => {
+      try {
+        const dir = await invoke<string>("get_log_dir");
+        await invoke("open_in_file_explorer", { path: dir });
+      } catch (e) {
+        console.warn("open log folder failed:", e);
+      }
+    });
+
     // Version footer
     try {
       const info = await invoke<{ version: string; sha: string; build_date: string }>("get_app_info");
@@ -247,16 +258,15 @@ function buildModal(settings: Settings): HTMLDivElement {
         <input type="text" data-field="args" value="${escapeHtml(settings.default_args.join(" "))}" placeholder="e.g., --no-color" />
         <div class="helper">Whitespace-split. Applied to every new session.</div>
       </div>
-      <label class="settings-row">
-        <span>Terminal cmd</span>
+      <div class="field">
+        <label>Terminal cmd</label>
         <input id="terminal-cmd" type="text" placeholder="cmd.exe" value="${escapeHtml(settings.terminal_cmd)}" />
-      </label>
-      <label class="settings-row">
-        <span>Terminal args</span>
+        <div class="helper">cmd.exe and pwsh.exe open at the selected path automatically. For Windows Terminal, use <code>wt.exe</code>.</div>
+      </div>
+      <div class="field">
+        <label>Terminal args</label>
         <input id="terminal-args" type="text" placeholder="(empty)" value="${escapeHtml(settings.terminal_args.join(" "))}" />
-      </label>
-      <div class="settings-help">
-        cmd.exe and pwsh.exe open at the selected path automatically. For Windows Terminal, use <code>wt.exe</code> with args <code>-d .</code>
+        <div class="helper">Whitespace-split. For Windows Terminal at a path, use <code>-d .</code></div>
       </div>
       <div class="field">
         <label>Default working directory</label>
@@ -275,11 +285,11 @@ function buildModal(settings: Settings): HTMLDivElement {
       <div class="section-title">Scan roots <button class="refresh-all" type="button">Refresh all</button></div>
       <div class="scan-roots-status" hidden></div>
       <div class="scan-roots-list">…</div>
-      <div class="settings-row">
+      <div class="section-title">Tools</div>
+      <div class="advanced-actions">
         <button id="run-wizard-btn" type="button">Run setup wizard…</button>
-      </div>
-      <div class="settings-row">
         <button id="run-tutorial-btn" type="button">Run tutorial…</button>
+        <button id="open-log-folder-btn" type="button">Open log folder</button>
       </div>
     </details>
     <div class="settings-version-footer" id="version-footer">claude-multiplex …</div>

@@ -19,6 +19,13 @@ pub fn get_app_info() -> AppInfo {
     }
 }
 
+#[tauri::command]
+pub fn get_log_dir() -> Result<String, String> {
+    crate::paths::log_dir()
+        .map(|p| p.to_string_lossy().to_string())
+        .map_err(|e| format!("log_dir: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
