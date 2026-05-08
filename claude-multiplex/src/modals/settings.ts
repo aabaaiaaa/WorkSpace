@@ -7,6 +7,7 @@ import { openWizardModal } from "./wizard";
 interface Settings {
   default_cmd: string;
   default_model: string;
+  default_effort: string;
   default_args: string[];
   default_cwd: string | null;
   default_auto_grid: string;
@@ -26,6 +27,7 @@ export async function openSettingsModal(): Promise<void> {
     settings = {
       default_cmd: "claude",
       default_model: "",
+      default_effort: "",
       default_args: [],
       default_cwd: null,
       default_auto_grid: "3x3",
@@ -169,6 +171,7 @@ export async function openSettingsModal(): Promise<void> {
     saveBtn.addEventListener("click", async () => {
       const cmdInput = modal.querySelector("[data-field='cmd']") as HTMLInputElement;
       const modelInput = modal.querySelector("[data-field='model']") as HTMLInputElement;
+      const effortSelect = modal.querySelector("[data-field='effort']") as HTMLSelectElement;
       const argsInput = modal.querySelector("[data-field='args']") as HTMLInputElement;
       const autoGridSelect = modal.querySelector("[data-field='auto-grid']") as HTMLSelectElement;
       const notifyModeSelect = modal.querySelector("[data-field='notify-mode']") as HTMLSelectElement;
@@ -178,6 +181,7 @@ export async function openSettingsModal(): Promise<void> {
       const updated: Settings = {
         default_cmd: cmdInput.value.trim() || "claude",
         default_model: modelInput.value.trim(),
+        default_effort: effortSelect.value,
         default_args: parseWhitespaceArgs(argsInput.value),
         default_cwd: cwdInput.value.trim() || null,
         default_auto_grid: autoGridSelect.value || "3x3",
@@ -226,6 +230,18 @@ function buildModal(settings: Settings): HTMLDivElement {
       <label>Default model</label>
       <input type="text" data-field="model" value="${escapeHtml(settings.default_model)}" placeholder="opus / sonnet / haiku / (empty)" />
       <div class="helper">Adds <code>--model &lt;value&gt;</code> to every new session. Empty = no override.</div>
+    </div>
+    <div class="field">
+      <label>Default effort</label>
+      <select data-field="effort" class="select">
+        <option value=""${settings.default_effort === "" ? " selected" : ""}>(use Claude's default)</option>
+        <option value="low"${settings.default_effort === "low" ? " selected" : ""}>low</option>
+        <option value="medium"${settings.default_effort === "medium" ? " selected" : ""}>medium</option>
+        <option value="high"${settings.default_effort === "high" ? " selected" : ""}>high</option>
+        <option value="xhigh"${settings.default_effort === "xhigh" ? " selected" : ""}>xhigh</option>
+        <option value="max"${settings.default_effort === "max" ? " selected" : ""}>max</option>
+      </select>
+      <div class="helper">Adds <code>--effort &lt;level&gt;</code> to every new session. Empty = no override.</div>
     </div>
     <div class="field">
       <label>Default Auto grid (max per page)</label>

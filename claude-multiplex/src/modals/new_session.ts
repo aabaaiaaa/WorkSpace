@@ -5,6 +5,7 @@ import { buildBackdrop, parseWhitespaceArgs, escapeHtml } from "./_helpers";
 interface Settings {
   default_cmd: string;
   default_model: string;
+  default_effort: string;
   default_args: string[];
   default_cwd: string | null;
 }
@@ -15,7 +16,7 @@ export async function openNewSessionModal(): Promise<void> {
     settings = await invoke<Settings>("get_settings");
   } catch (e) {
     console.warn("get_settings failed:", e);
-    settings = { default_cmd: "claude", default_model: "", default_args: [], default_cwd: null };
+    settings = { default_cmd: "claude", default_model: "", default_effort: "", default_args: [], default_cwd: null };
   }
 
   const modal = buildModal(settings);
@@ -79,6 +80,7 @@ export async function openNewSessionModal(): Promise<void> {
 
       const args: string[] = [];
       if (model) args.push("--model", model);
+      if (settings.default_effort) args.push("--effort", settings.default_effort);
       args.push(...settings.default_args);
       args.push(...extraArgs);
 

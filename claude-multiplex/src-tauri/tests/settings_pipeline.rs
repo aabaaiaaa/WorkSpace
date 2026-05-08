@@ -14,6 +14,7 @@ fn round_trip_preserves_all_fields() {
         let s = Settings {
             default_cmd: "fake-claude.exe".to_string(),
             default_model: "sonnet".to_string(),
+            default_effort: "medium".to_string(),
             default_args: vec!["--verbose".to_string(), "--no-color".to_string()],
             default_cwd: Some("C:\\Users\\test\\repos".to_string()),
             default_auto_grid: "2x2".to_string(),

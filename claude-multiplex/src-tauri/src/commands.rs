@@ -844,6 +844,7 @@ mod tests {
             let s = crate::settings::Settings {
                 default_cmd: "fake-claude.exe".to_string(),
                 default_model: String::new(),
+                default_effort: String::new(),
                 default_args: Vec::new(),
                 default_cwd: None,
                 default_auto_grid: "3x3".to_string(),

@@ -17,6 +17,8 @@ pub struct Settings {
     #[serde(default)]
     pub default_model: String,
     #[serde(default)]
+    pub default_effort: String,
+    #[serde(default)]
     pub default_args: Vec<String>,
     #[serde(default)]
     pub default_cwd: Option<String>,
@@ -70,6 +72,7 @@ impl Default for Settings {
         Self {
             default_cmd: default_cmd_value(),
             default_model: String::new(),
+            default_effort: String::new(),
             default_args: Vec::new(),
             default_cwd: None,
             default_auto_grid: default_auto_grid_value(),
@@ -132,6 +135,7 @@ mod tests {
             let s = Settings {
                 default_cmd: "cmd.exe".to_string(),
                 default_model: "opus".to_string(),
+                default_effort: "high".to_string(),
                 default_args: vec!["--no-color".to_string()],
                 default_cwd: Some("C:\\test".to_string()),
                 default_auto_grid: "2x2".to_string(),

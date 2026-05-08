@@ -107,14 +107,15 @@ window.addEventListener("DOMContentLoaded", async () => {
       { scanBtn: reposScanBtn, addBtn: reposAddBtn, newSessionBtn: reposNewBtn },
       async cwd => {
         try {
-          let settings: { default_args?: string[]; default_model?: string };
+          let settings: { default_args?: string[]; default_model?: string; default_effort?: string };
           try {
-            settings = await invoke<{ default_args: string[]; default_model: string }>("get_settings");
+            settings = await invoke<{ default_args: string[]; default_model: string; default_effort: string }>("get_settings");
           } catch {
-            settings = { default_args: [], default_model: "" };
+            settings = { default_args: [], default_model: "", default_effort: "" };
           }
           const args: string[] = [];
           if (settings.default_model) args.push("--model", settings.default_model);
+          if (settings.default_effort) args.push("--effort", settings.default_effort);
           if (settings.default_args) args.push(...settings.default_args);
           await invoke<string>("spawn_pty", {
             cmd: "",
