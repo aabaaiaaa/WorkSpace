@@ -18,6 +18,7 @@ pub mod scrollback;
 pub mod settings;
 pub mod settings_patcher;
 pub mod state_store;
+pub mod start_menu;
 pub mod taskbar;
 pub mod terminal;
 pub mod test_utils;
@@ -146,6 +147,22 @@ pub fn run() {
                 } else {
                     tracing::info!("AppUserModelID registered: com.claudemultiplex.app");
                 }
+            }
+
+            // Plan 11 T39: install/refresh the Start Menu shortcut with the
+            // AUMID baked in as a shell property.  Without this the OS drops
+            // toasts on portable (non-installed) builds.  Run on a thread so
+            // it never blocks startup.
+            #[cfg(target_os = "windows")]
+            {
+                std::thread::spawn(|| {
+                    const AUMID: &str = "com.claudemultiplex.app";
+                    match crate::start_menu::install_or_refresh_shortcut(AUMID) {
+                        Ok(true)  => tracing::info!("start_menu: shortcut created/updated"),
+                        Ok(false) => tracing::info!("start_menu: shortcut already up-to-date"),
+                        Err(e)    => tracing::warn!(error = %e, "start_menu: shortcut install failed (best-effort)"),
+                    }
+                });
             }
 
             let app_handle = app.handle().clone();
