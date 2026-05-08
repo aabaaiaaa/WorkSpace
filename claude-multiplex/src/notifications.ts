@@ -108,6 +108,16 @@ async function onSessionStateChanged(detail: SessionStateTransition): Promise<vo
       } catch (e) {
         console.warn("flash_taskbar failed:", e);
       }
+      // Plan 11: flash the pane outline so the user can spot which session
+      // wants their input even when multiple panes are visible.
+      const pane = document.querySelector<HTMLElement>(`.pane[data-session-id="${sessionId}"]`);
+      if (pane) {
+        pane.classList.remove("attention-flash");
+        // Force reflow so a re-trigger of the animation actually restarts it.
+        void pane.offsetWidth;
+        pane.classList.add("attention-flash");
+        window.setTimeout(() => pane.classList.remove("attention-flash"), 2200);
+      }
     }
   }
   await refreshTrayBadge();
