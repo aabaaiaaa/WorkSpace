@@ -99,14 +99,14 @@ async function onSessionStateChanged(detail: SessionStateTransition): Promise<vo
         title: titleFor(newState),
         body: entry?.name ?? sessionId,
       });
-      // Plan 11: also flash the taskbar to grab attention when unfocused —
-      // OS toasts are unreliable on portable Windows builds.
-      if (!document.hasFocus()) {
-        try {
-          await invoke("flash_taskbar");
-        } catch (e) {
-          console.warn("flash_taskbar failed:", e);
-        }
+      // Plan 11: flash the taskbar to grab attention. Windows' FlashWindowEx
+      // is a no-op when the window already has focus, so calling it
+      // unconditionally is safe and lets notify_mode="always" still produce
+      // taskbar attention when the user briefly looks elsewhere.
+      try {
+        await invoke("flash_taskbar");
+      } catch (e) {
+        console.warn("flash_taskbar failed:", e);
       }
     }
   }
