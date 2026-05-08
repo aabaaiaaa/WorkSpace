@@ -116,7 +116,7 @@ async function onSessionStateChanged(detail: SessionStateTransition): Promise<vo
         // Force reflow so a re-trigger of the animation actually restarts it.
         void pane.offsetWidth;
         pane.classList.add("attention-flash");
-        window.setTimeout(() => pane.classList.remove("attention-flash"), 2200);
+        window.setTimeout(() => pane.classList.remove("attention-flash"), 5000);
       }
     }
   }
