@@ -33,7 +33,8 @@ New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 Copy-Item "target/release/claude-multiplex.exe" "$stageDir/claude-multiplex.exe"
 Copy-Item "target/release/claude-multiplex-hook.exe" "$stageDir/claude-multiplex-hook.exe"
 Copy-Item "../LICENSE" "$stageDir/LICENSE"
-Copy-Item "../docs/release-readme.md" "$stageDir/README.md"
+# Bundle the root README so users have install instructions inside the zip.
+Copy-Item "../README.md" "$stageDir/README.md"
 
 # 5. Zip.
 $zipPath = "$stageDir.zip"
