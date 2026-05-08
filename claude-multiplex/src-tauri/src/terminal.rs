@@ -32,6 +32,31 @@ fn substitute_cwd(args: &[String], cwd: &str) -> Vec<String> {
         .collect()
 }
 
+/// Returns true if `cmd` looks like Windows Terminal (`wt.exe`, with or
+/// without an absolute path prefix; case-insensitive).
+fn is_windows_terminal(cmd: &str) -> bool {
+    let lower = cmd.to_ascii_lowercase();
+    lower == "wt.exe" || lower == "wt" || lower.ends_with("\\wt.exe") || lower.ends_with("/wt.exe")
+}
+
+/// If the cmd is Windows Terminal, ensure `-d <cwd>` is in the args list.
+/// wt.exe forwards via IPC and doesn't respect its own process working
+/// directory, so without explicit `-d` it opens the profile's
+/// startingDirectory (typically the user home).
+fn ensure_wt_starting_dir(cmd: &str, args: Vec<String>, cwd: &str) -> Vec<String> {
+    if !is_windows_terminal(cmd) {
+        return args;
+    }
+    if args.iter().any(|a| a == "-d" || a == "--startingDirectory") {
+        return args;
+    }
+    let mut next = Vec::with_capacity(args.len() + 2);
+    next.push("-d".to_string());
+    next.push(cwd.to_string());
+    next.extend(args);
+    next
+}
+
 #[tauri::command]
 pub fn open_terminal(path: String) -> Result<(), String> {
     if !std::path::Path::new(&path).exists() {
@@ -39,6 +64,7 @@ pub fn open_terminal(path: String) -> Result<(), String> {
     }
     let s = crate::settings::load().map_err(|e| format!("load settings: {e}"))?;
     let resolved_args = substitute_cwd(&s.terminal_args, &path);
+    let resolved_args = ensure_wt_starting_dir(&s.terminal_cmd, resolved_args, &path);
 
     #[cfg(feature = "test-utils")]
     {
@@ -77,6 +103,35 @@ mod tests {
     fn passthrough_unrelated_args() {
         let args = vec!["--no-color".to_string()];
         assert_eq!(substitute_cwd(&args, "C:\\foo"), vec!["--no-color"]);
+    }
+    #[test]
+    fn wt_gets_dash_d_prepended_when_missing() {
+        let args = vec![];
+        let out = ensure_wt_starting_dir("wt.exe", args, "C:\\foo");
+        assert_eq!(out, vec!["-d", "C:\\foo"]);
+    }
+    #[test]
+    fn wt_keeps_existing_dash_d() {
+        let args = vec!["-d".to_string(), "D:\\bar".to_string()];
+        let out = ensure_wt_starting_dir("wt.exe", args.clone(), "C:\\foo");
+        assert_eq!(out, args);
+    }
+    #[test]
+    fn cmd_exe_does_not_get_dash_d() {
+        let args = vec![];
+        let out = ensure_wt_starting_dir("cmd.exe", args, "C:\\foo");
+        assert_eq!(out, Vec::<String>::new());
+    }
+    #[test]
+    fn pwsh_does_not_get_dash_d() {
+        let args = vec![];
+        let out = ensure_wt_starting_dir("pwsh.exe", args, "C:\\foo");
+        assert_eq!(out, Vec::<String>::new());
+    }
+    #[test]
+    fn detects_wt_with_absolute_path() {
+        assert!(is_windows_terminal("C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal_x.y\\wt.exe"));
+        assert!(!is_windows_terminal("C:\\Program Files\\PowerShell\\7\\pwsh.exe"));
     }
 }
 
