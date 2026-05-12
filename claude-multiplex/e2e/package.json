@@ -4,7 +4,11 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "e2e": "wdio run wdio.conf.ts"
+    "e2e": "wdio run wdio.conf.ts --spec specs/app-smoke.e2e.ts --spec specs/app-smoke-edge.e2e.ts",
+    "e2e:smoke": "wdio run wdio.conf.ts --spec specs/app-smoke.e2e.ts --spec specs/app-smoke-edge.e2e.ts",
+    "e2e:smoke:positive": "wdio run wdio.conf.ts --spec specs/app-smoke.e2e.ts",
+    "e2e:smoke:edge": "wdio run wdio.conf.ts --spec specs/app-smoke-edge.e2e.ts",
+    "e2e:full": "wdio run wdio.conf.ts"
   },
   "devDependencies": {
     "@types/chai": "^4.3.16",
