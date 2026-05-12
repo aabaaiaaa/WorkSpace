@@ -1,14 +1,14 @@
 import { browser } from "@wdio/globals";
 import { expect } from "chai";
 import { setTimeout as wait } from "node:timers/promises";
-import { resetTestState, writeTestSettings, waitForWizardOpen } from "../helpers/spawn";
+import { resetTestState, writeTestSettings, waitForWizardOpen, expandSettingsAdvanced } from "../helpers/spawn";
 
 void browser;
 
 describe("Plan 11 — Settings → Run setup wizard reopens after completion", () => {
   it("from completed state, clicking Run setup wizard from Settings shows the modal", async () => {
     resetTestState();
-    writeTestSettings({ cmd: "claude", defaultArgs: [] });
+    writeTestSettings({ cmd: "claude", defaultArgs: [], suppressWizardAndTutorial: false });
 
     // The wizard always auto-opens on first launch.
     await waitForWizardOpen();
@@ -40,8 +40,10 @@ describe("Plan 11 — Settings → Run setup wizard reopens after completion", (
     });
 
     // Now open Settings via the gear button and reopen the wizard.
+    // T29 moved the "Run setup wizard…" button inside the Advanced details.
     await $("#settings").click();
     await wait(400);
+    await expandSettingsAdvanced();
     await $("#run-wizard-btn").click();
     await wait(600);
 

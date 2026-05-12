@@ -43,7 +43,10 @@ export function writeTestSettings(opts: {
   cmd: string;
   defaultArgs?: string[];
   defaultCwd?: string | null;
+  /** Override wizard/tutorial suppression. Wizard specs set both to false. Defaults to true. */
+  suppressWizardAndTutorial?: boolean;
 }): void {
+  const suppress = opts.suppressWizardAndTutorial !== false;
   const settings = {
     default_cmd: opts.cmd,
     default_model: "",
@@ -54,33 +57,111 @@ export function writeTestSettings(opts: {
     // host-dependent.
     terminal_cmd: "cmd.exe",
     terminal_args: [],
+    // Plan 12: suppress the first-launch wizard + post-wizard tutorial by
+    // default. Their modal backdrops intercept every click and break
+    // every pre-Plan-11 spec. Wizard specs pass suppressWizardAndTutorial:
+    // false to opt in the wizard, but tutorial_completed STAYS true so the
+    // post-wizard tutorial doesn't open after wizard finish + reload — only
+    // tutorial-flow.e2e.ts explicitly patches tutorial_completed: false.
+    wizard_completed: suppress,
+    tutorial_completed: true,
   };
   fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
   fs.writeFileSync(settingsPath(), JSON.stringify(settings));
 }
 
 /**
- * Wait for the WebView2 to navigate away from about:blank and for the
- * sessions-panel `+ New Session` button to be in the DOM (Plan 9 relocated
- * the button from the top bar). This is the canonical "app is up" signal.
+ * URL the Tauri 2 production build serves the frontend from on Windows.
+ * Custom protocol bridges to the compiled-in `frontendDist`.
+ */
+const TAURI_APP_URL = "http://tauri.localhost/";
+
+/**
+ * If the page is still on about:blank (no real DOM, navigation never landed),
+ * try to force-load the Tauri app URL. Returns true if it had to recover.
  *
- * Default timeout is 90s — WebView2 cold-start in tauri-driver is highly
- * variable; on a busy machine subsequent specs can take well over 60s
- * for the very first navigation.
+ * The about:blank hang is a WebView2 + tauri-driver cold-start race —
+ * occasionally the driver hands us back a session before the initial
+ * navigation completes, and WebView2 then never finishes it on its own.
+ * Forcing `browser.url(TAURI_APP_URL)` wakes it up immediately.
+ */
+async function tryRecoverFromAboutBlank(): Promise<boolean> {
+  const stuck = await browser.execute(
+    () =>
+      document.location.href === "about:blank" ||
+      document.querySelectorAll("body > *").length === 0,
+  );
+  if (!stuck) return false;
+  try {
+    await browser.url(TAURI_APP_URL);
+  } catch {
+    // Some WebView2 versions reject browser.url() while stuck; fall through.
+  }
+  return true;
+}
+
+/**
+ * Wait for the WebView2 app to be ready: the sessions-panel `+ New Session`
+ * button must exist in the DOM. This is the canonical "app is up" signal.
+ *
+ * Try fast (5s) first; if it fails and the page is stuck on about:blank,
+ * force-navigate to the Tauri app URL and resume polling.
+ *
+ * NOTE: We don't gate on browser.getUrl() because WebView2 + tauri-driver
+ * always returns "about:blank" for tauri:// custom-protocol pages regardless
+ * of actual navigation state (webdriverio 9.x + WebView2 147+ combination).
+ * The BiDi DOM query works correctly even when the URL getter is stuck.
  */
 export async function waitForAppReady(timeoutMs = 90000): Promise<void> {
-  await browser.waitUntil(
-    async () => {
-      try {
-        const url = await browser.getUrl();
-        return !url.startsWith("about:");
-      } catch {
-        return false;
-      }
-    },
-    { timeout: timeoutMs, timeoutMsg: "expected page to navigate away from about:blank", interval: 250 },
-  );
-  await $("#sessions-new-session").waitForExist({ timeout: timeoutMs });
+  const start = Date.now();
+  // Wait for the cmx-ready marker that main.ts sets after wiring all click
+  // handlers. Static buttons like `#sessions-new-session` exist in the DOM
+  // immediately but their listeners attach only at the end of main.ts's
+  // async hydration. waitForExist on the marker is the canonical "ready" signal.
+  // 30s fast path covers healthy WebView2 cold-starts.
+  async function waitForReadyMarker(t: number): Promise<void> {
+    await browser.waitUntil(
+      async () =>
+        browser.execute(() => document.body.dataset.cmxReady === "1") as Promise<boolean>,
+      { timeout: t, timeoutMsg: "cmx-ready marker did not appear" },
+    );
+  }
+  try {
+    await waitForReadyMarker(30000);
+  } catch {
+    // Fast path missed; recover if truly stuck on about:blank.
+    await tryRecoverFromAboutBlank();
+    const remaining = Math.max(15000, timeoutMs - (Date.now() - start));
+    await waitForReadyMarker(remaining);
+  }
+
+  // Plan 12: `#sessions-new-session` is a static button in index.html so its
+  // existence does NOT mean main.ts finished hydration — the wizard / tutorial
+  // overlay may still be intercepting clicks. If `writeTestSettings` ran in
+  // suppress mode (default) but main.ts already read pre-write settings on a
+  // race, dismiss any stray overlay programmatically by force-setting both
+  // flags + asking the wizard module to close.
+  await browser.execute(async () => {
+    const w = window as unknown as {
+      __TAURI_INTERNALS__?: { invoke: (cmd: string, args?: unknown) => Promise<unknown> };
+    };
+    const tauri = w.__TAURI_INTERNALS__;
+    if (!tauri) return;
+    const wizardModal = document.querySelector(".wizard-modal");
+    const tutorialOverlay = document.querySelector(".tutorial-backdrop, .tutorial-tooltip");
+    if (!wizardModal && !tutorialOverlay) return;
+    try {
+      const s = (await tauri.invoke("get_settings")) as Record<string, unknown>;
+      s.wizard_completed = true;
+      s.tutorial_completed = true;
+      await tauri.invoke("save_settings", { settings: s });
+    } catch {
+      /* ignore */
+    }
+    // Close DOM overlays so subsequent clicks aren't intercepted.
+    (wizardModal?.closest(".modal-backdrop") ?? wizardModal)?.remove();
+    document.querySelectorAll(".tutorial-backdrop, .tutorial-tooltip").forEach(n => n.remove());
+  });
 }
 
 /**
@@ -137,6 +218,13 @@ export async function closeSessionRowAt(idx: number): Promise<void> {
 /**
  * Remove settings.json + layout.json + all per-session files. Call from a
  * spec's `before` block to start with clean state.
+ *
+ * Plan 12: writes a minimal settings.json with `wizard_completed: true`
+ * and `tutorial_completed: true` so specs that don't call
+ * `writeTestSettings` themselves still get a wizard-free baseline (the
+ * Plan 11 first-launch wizard otherwise auto-opens and intercepts
+ * every click). Specs that need different settings call
+ * `writeTestSettings(...)` immediately after which overwrites this seed.
  */
 export function resetTestState(): void {
   try { fs.unlinkSync(settingsPath()); } catch { /* ignore */ }
@@ -154,26 +242,71 @@ export function resetTestState(): void {
       }
     }
   } catch { /* ignore */ }
+  fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
+  fs.writeFileSync(
+    settingsPath(),
+    JSON.stringify({
+      default_cmd: "claude",
+      default_model: "",
+      default_args: [],
+      default_cwd: null,
+      terminal_cmd: "cmd.exe",
+      terminal_args: [],
+      wizard_completed: true,
+      tutorial_completed: true,
+    }),
+  );
 }
 
 /**
  * Wait for the app to be ready AND the wizard modal to be open.
  * Used by wizard e2e specs where the wizard blocks hydration (and thus
  * #sessions-new-session never appears until the wizard is dismissed).
+ *
+ * NOTE: Removed getUrl() check — see waitForAppReady() for explanation.
  */
 export async function waitForWizardOpen(timeoutMs = 90000): Promise<void> {
-  await browser.waitUntil(
-    async () => {
-      try {
-        const url = await browser.getUrl();
-        return !url.startsWith("about:");
-      } catch {
-        return false;
-      }
-    },
-    { timeout: timeoutMs, timeoutMsg: "expected page to navigate away from about:blank", interval: 250 },
-  );
-  await $(".wizard-modal").waitForExist({ timeout: timeoutMs });
+  const start = Date.now();
+  try {
+    await $(".wizard-modal").waitForExist({ timeout: 30000 });
+    return;
+  } catch {
+    // Fast path missed; recover if truly stuck on about:blank.
+  }
+  await tryRecoverFromAboutBlank();
+  const remaining = Math.max(15000, timeoutMs - (Date.now() - start));
+  await $(".wizard-modal").waitForExist({ timeout: remaining });
+}
+
+/**
+ * Tutorial-spec equivalent of waitForWizardOpen. Bypasses the cmx-ready marker
+ * because main.ts is awaiting the tutorial close — the marker only fires after.
+ */
+export async function waitForTutorialOpen(timeoutMs = 90000): Promise<void> {
+  const start = Date.now();
+  try {
+    await $(".tutorial-tooltip").waitForExist({ timeout: 30000 });
+    return;
+  } catch {
+    // Fall through to recovery + extended wait.
+  }
+  await tryRecoverFromAboutBlank();
+  const remaining = Math.max(15000, timeoutMs - (Date.now() - start));
+  await $(".tutorial-tooltip").waitForExist({ timeout: remaining });
+}
+
+/**
+ * Plan 12: open the Settings → Advanced `<details>` section so specs can
+ * interact with fields and buttons inside it (default cmd, default args,
+ * hooks install/uninstall, Scan roots Refresh all, etc.). Plan 11 T29
+ * moved those controls behind the collapsible Advanced section, so any
+ * spec that touches them needs to expand it first.
+ */
+export async function expandSettingsAdvanced(): Promise<void> {
+  await browser.execute(() => {
+    const det = document.querySelector(".modal.settings-modal .advanced") as HTMLDetailsElement | null;
+    if (det && !det.open) det.open = true;
+  });
 }
 
 /**

@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { resetTestState, writeTestSettings, waitForAppReady } from "../helpers/spawn";
+import { resetTestState, writeTestSettings, waitForAppReady, expandSettingsAdvanced } from "../helpers/spawn";
 
 void browser;
 
@@ -32,6 +32,9 @@ describe("Plan 9 — Settings 'Refresh all' shows visible feedback", () => {
       await $("#settings").click();
       const modal = await $(".modal.settings-modal");
       await modal.waitForExist({ timeout: 5000 });
+
+      // Plan 11 T29 moved Scan roots + Refresh all into Advanced.
+      await expandSettingsAdvanced();
 
       // Click Refresh all.
       await modal.$(".refresh-all").click();

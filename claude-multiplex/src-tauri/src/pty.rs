@@ -14,6 +14,21 @@ pub struct PtySession {
     child: Arc<Mutex<Box<dyn portable_pty::Child + Send + Sync>>>,
 }
 
+/// Build the env block for the child process: parent's full env first,
+/// then caller-supplied overrides. Separate function so the "PATH/USERPROFILE
+/// etc. are inherited" invariant is unit-testable without spawning a PTY.
+/// Returns Vec<(key, value)> in insertion order; caller overrides are
+/// appended after parent's entries so CommandBuilder (which de-dups by key,
+/// last-write-wins) resolves collisions in favour of the override.
+pub fn build_child_env(
+    parent: impl IntoIterator<Item = (String, String)>,
+    overrides: &[(String, String)],
+) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = parent.into_iter().collect();
+    out.extend(overrides.iter().cloned());
+    out
+}
+
 pub fn spawn(
     cmd: &str,
     args: &[&str],
@@ -42,12 +57,9 @@ pub fn spawn(
     // soon as `.env()` is called even once — so child processes lose PATH /
     // USERPROFILE / APPDATA / HOME unless we explicitly re-populate from the
     // parent. Without these, native CLIs like claude.exe fail at DLL/Node
-    // init with STATUS_DLL_INIT_FAILED (0xc0000142). Inherit parent env first;
-    // caller-supplied vars override.
-    for (k, v) in std::env::vars() {
-        command.env(k, v);
-    }
-    for (k, v) in env {
+    // init with STATUS_DLL_INIT_FAILED (0xc0000142). build_child_env returns
+    // parent + overrides; CommandBuilder de-dups, last-write-wins.
+    for (k, v) in build_child_env(std::env::vars(), env) {
         command.env(k, v);
     }
 
@@ -235,5 +247,55 @@ mod tests {
 
         let code = session.wait_exit_code();
         assert_eq!(code, Some(7), "expected exit code 7, got {code:?}");
+    }
+
+    #[test]
+    fn parent_env_is_preserved_when_no_overrides() {
+        let parent = vec![
+            ("PATH".to_string(), "C:\\Windows\\System32".to_string()),
+            ("USERPROFILE".to_string(), "C:\\Users\\test".to_string()),
+        ];
+        let out = build_child_env(parent.clone(), &[]);
+        assert_eq!(out, parent);
+    }
+
+    #[test]
+    fn overrides_are_appended_after_parent() {
+        let parent = vec![
+            ("PATH".to_string(), "C:\\Windows\\System32".to_string()),
+        ];
+        let overrides = vec![
+            ("CLAUDE_MULTIPLEX_SESSION_ID".to_string(), "abc-123".to_string()),
+        ];
+        let out = build_child_env(parent.clone(), &overrides);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0], parent[0]);
+        assert_eq!(out[1], overrides[0]);
+    }
+
+    #[test]
+    fn overrides_win_on_key_collision() {
+        // CommandBuilder de-dupes by key, taking the last value — so the
+        // override comes AFTER the parent's same-keyed entry in our Vec.
+        let parent = vec![
+            ("PATH".to_string(), "C:\\Windows\\System32".to_string()),
+        ];
+        let overrides = vec![
+            ("PATH".to_string(), "C:\\Custom\\Bin".to_string()),
+        ];
+        let out = build_child_env(parent, &overrides);
+        assert_eq!(out[0].1, "C:\\Windows\\System32");
+        assert_eq!(out[1].1, "C:\\Custom\\Bin");
+    }
+
+    #[test]
+    fn inheriting_real_parent_env_includes_path() {
+        // Live invariant: feeding `std::env::vars()` as parent produces a
+        // Vec containing at least PATH (every Windows shell has it set).
+        let out = build_child_env(std::env::vars(), &[]);
+        assert!(
+            out.iter().any(|(k, _)| k.eq_ignore_ascii_case("PATH")),
+            "expected PATH in inherited env",
+        );
     }
 }

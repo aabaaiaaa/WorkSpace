@@ -2,7 +2,7 @@ import { browser, $ } from "@wdio/globals";
 import { expect } from "chai";
 import { setTimeout as wait } from "node:timers/promises";
 import * as fs from "node:fs";
-import { resetTestState, waitForAppReady, settingsPath } from "../helpers/spawn";
+import { resetTestState, waitForAppReady, settingsPath, expandSettingsAdvanced } from "../helpers/spawn";
 
 describe("Settings modal", () => {
   it("opens, saves changes, persists to disk", async () => {
@@ -16,6 +16,8 @@ describe("Settings modal", () => {
     const modelInput = await modal.$("[data-field='model']");
     await modelInput.setValue("opus");
 
+    // Plan 11 T29 moved default cmd / args / cwd / hooks into Advanced.
+    await expandSettingsAdvanced();
     const argsInput = await modal.$("[data-field='args']");
     await argsInput.setValue("--no-color");
 

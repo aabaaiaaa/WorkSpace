@@ -221,4 +221,10 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (unlistenAdded) unlistenAdded();
     if (unlistenRemoved) unlistenRemoved();
   });
+
+  // Plan 12: signal e2e specs that all click handlers are wired. waitForAppReady
+  // checks for this marker rather than just static DOM, since static buttons
+  // are present immediately but their listeners attach only at the end of this
+  // function (after all async hydration).
+  document.body.dataset.cmxReady = "1";
 });

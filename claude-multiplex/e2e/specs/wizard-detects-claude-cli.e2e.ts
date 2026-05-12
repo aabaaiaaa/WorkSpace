@@ -8,7 +8,7 @@ void browser;
 describe("Plan 11 — wizard step 2 detects claude CLI when present", () => {
   it("detection result drives the Next button and status text", async () => {
     resetTestState();
-    writeTestSettings({ cmd: "claude", defaultArgs: [] });
+    writeTestSettings({ cmd: "claude", defaultArgs: [], suppressWizardAndTutorial: false });
 
     await waitForWizardOpen();
     await wait(500);

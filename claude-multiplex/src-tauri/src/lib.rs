@@ -58,6 +58,7 @@ pub fn run() {
                     commands::save_settings,
                     commands::get_layout_state,
                     commands::save_layout_state,
+                    commands::_last_spawn_args_for_test,
                     commands::reset_session_state_for_test,
                     crate::repos::list_repos,
                     crate::repos::add_folder,

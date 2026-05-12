@@ -8,7 +8,7 @@ void browser;
 describe("Plan 11 — wizard auto-opens on first launch", () => {
   it("fresh state with wizard_completed=false shows the wizard modal", async () => {
     resetTestState();
-    writeTestSettings({ cmd: "claude", defaultArgs: [] });
+    writeTestSettings({ cmd: "claude", defaultArgs: [], suppressWizardAndTutorial: false });
 
     // waitForWizardOpen waits for the page to load and the wizard to appear.
     // (wizard blocks the sessions panel, so waitForAppReady would time-out.)

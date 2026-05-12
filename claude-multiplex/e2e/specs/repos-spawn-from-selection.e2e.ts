@@ -42,7 +42,10 @@ describe("Plan 9 — Repos panel + New Session spawns with selected cwd", () => 
       const rows = await $$(".session-row");
       expect(rows.length).to.equal(1);
     } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
+      // Best-effort: the spawned cmd.exe ping holds the tmp dir as cwd, so
+      // EBUSY on rmdir is expected. The beforeSession hook will kill the app
+      // before the next spec and the OS will reap the tmpdir eventually.
+      try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
     }
   });
 });

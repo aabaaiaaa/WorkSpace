@@ -8,7 +8,7 @@ void browser;
 describe("Plan 11 — completing the wizard prevents reopen on next launch", () => {
   it("clicking through to Finish flags wizard_completed and survives reload", async () => {
     resetTestState();
-    writeTestSettings({ cmd: "claude", defaultArgs: [] });
+    writeTestSettings({ cmd: "claude", defaultArgs: [], suppressWizardAndTutorial: false });
 
     await waitForWizardOpen();
 

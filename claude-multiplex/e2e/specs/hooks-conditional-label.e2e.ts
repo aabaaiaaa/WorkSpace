@@ -1,7 +1,7 @@
 import { $ } from "@wdio/globals";
 import { expect } from "chai";
 import { setTimeout as wait } from "node:timers/promises";
-import { resetTestState, waitForAppReady } from "../helpers/spawn";
+import { resetTestState, waitForAppReady, expandSettingsAdvanced } from "../helpers/spawn";
 
 describe("Hooks label visibility", () => {
   it("hidden when healthy; shown after Uninstall; hidden after Install", async () => {
@@ -12,6 +12,7 @@ describe("Hooks label visibility", () => {
     await $("#settings").click();
     let modal = await $(".modal.settings-modal");
     await modal.waitForExist({ timeout: 5000 });
+    await expandSettingsAdvanced();
     await modal.$("[data-action='install-hooks']").click();
     await wait(500);
     await modal.$("button.cancel").click();
@@ -25,6 +26,7 @@ describe("Hooks label visibility", () => {
     await $("#settings").click();
     modal = await $(".modal.settings-modal");
     await modal.waitForExist({ timeout: 5000 });
+    await expandSettingsAdvanced();
     await modal.$("[data-action='uninstall-hooks']").click();
     await wait(500);
     await modal.$("button.cancel").click();
@@ -38,6 +40,7 @@ describe("Hooks label visibility", () => {
     await $("#settings").click();
     modal = await $(".modal.settings-modal");
     await modal.waitForExist({ timeout: 5000 });
+    await expandSettingsAdvanced();
     await modal.$("[data-action='install-hooks']").click();
     await wait(500);
     await modal.$("button.cancel").click();
