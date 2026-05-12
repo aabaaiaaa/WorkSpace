@@ -8,7 +8,7 @@ void browser;
 describe("Plan 11 — wizard step 4 commits dropdown changes to settings.json", () => {
   it("changing notify mode at step 4 persists to backend", async () => {
     resetTestState();
-    writeTestSettings({ cmd: "claude", defaultArgs: [] });
+    writeTestSettings({ cmd: "claude", defaultArgs: [], suppressWizardAndTutorial: false });
 
     await waitForWizardOpen();
 

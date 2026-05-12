@@ -1,4 +1,4 @@
-import { browser } from "@wdio/globals";
+import { browser, $ } from "@wdio/globals";
 import { expect } from "chai";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -25,9 +25,12 @@ describe("Plan 10 — notifications respect notify_mode", () => {
       cmd: "cmd.exe",
       defaultArgs: ["/c", "ping", "-n", "300", "-w", "1000", "127.0.0.1"],
     });
-    // Override notify_mode in the seeded settings.
+    // Override notify_mode + suppress wizard/tutorial in the seeded settings,
+    // otherwise the wizard backdrop intercepts `+ New Session` clicks.
     const seeded = JSON.parse(fs.readFileSync(settingsPath(), "utf8"));
     seeded.notify_mode = "always";
+    seeded.wizard_completed = true;
+    seeded.tutorial_completed = true;
     fs.writeFileSync(settingsPath(), JSON.stringify(seeded));
 
     await waitForAppReady();
@@ -67,5 +70,16 @@ describe("Plan 10 — notifications respect notify_mode", () => {
     });
     expect(log.length).to.be.greaterThan(0);
     expect(log[0].title).to.equal("Claude needs your input");
+
+    // Plan 11 T36 + T41: the in-app toast fallback fires alongside the OS
+    // notification so users see the message even when Windows drops the toast.
+    const toast = await $(".repos-toast");
+    expect(await toast.isExisting(), "expected in-app .repos-toast to appear alongside OS notification").to.equal(true);
+    const toastText = await toast.getText();
+    expect(toastText, `unexpected toast text: ${toastText}`).to.match(/Claude needs your input/);
+    // Info toasts must NOT carry .toast-error (that's reserved for spawn-failed
+    // / missing-path errors).
+    const cls = await toast.getAttribute("class");
+    expect(cls, `info toast should not have .toast-error class; got: ${cls}`).to.not.match(/toast-error/);
   });
 });

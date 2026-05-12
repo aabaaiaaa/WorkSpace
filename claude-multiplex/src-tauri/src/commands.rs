@@ -12,6 +12,32 @@ use std::thread;
 use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
 
+#[cfg(feature = "test-utils")]
+#[derive(Debug, Clone, Serialize)]
+pub struct LastSpawn {
+    pub cmd: String,
+    pub args: Vec<String>,
+    pub cwd: String,
+}
+
+#[cfg(feature = "test-utils")]
+static LAST_SPAWN: Mutex<Option<LastSpawn>> = Mutex::new(None);
+
+#[cfg(feature = "test-utils")]
+fn record_spawn(cmd: &str, args: &[String], cwd: &str) {
+    *LAST_SPAWN.lock().unwrap() = Some(LastSpawn {
+        cmd: cmd.to_string(),
+        args: args.to_vec(),
+        cwd: cwd.to_string(),
+    });
+}
+
+#[cfg(feature = "test-utils")]
+#[tauri::command]
+pub fn _last_spawn_args_for_test() -> Option<LastSpawn> {
+    LAST_SPAWN.lock().unwrap().clone()
+}
+
 /// Resolve the cmd a spawn should run. If `passed` is empty, load
 /// `Settings::default_cmd` (falling back to `"claude"` if settings can't be
 /// read). Otherwise pass through `passed`. Extracted from `spawn_pty` so the
@@ -45,6 +71,9 @@ pub fn spawn_pty(
     // Plan 6 T6 + Plan 7 B4: empty-cmd resolution lives in resolve_cmd helper
     // (unit-tested directly).
     let resolved_cmd = resolve_cmd(&cmd);
+
+    #[cfg(feature = "test-utils")]
+    record_spawn(&resolved_cmd, &args, &cwd);
 
     let mut env_with_id: Vec<(String, String)> = env.clone();
     env_with_id.push(("CLAUDE_MULTIPLEX_SESSION_ID".to_string(), session_id.clone()));
@@ -798,6 +827,7 @@ pub fn reset_session_state_for_test(
     app: AppHandle,
     state: tauri::State<'_, Arc<Store>>,
 ) -> Result<(), String> {
+    *LAST_SPAWN.lock().unwrap() = None;
     state.kill_all_ptys_and_clear().map_err(|e| format!("reset: {e}"))?;
     // Settle: dispatch threads watching the killed PTYs may still emit a final
     // SessionEnd / ChildExitNonZero. We drained the sessions map, so they'll

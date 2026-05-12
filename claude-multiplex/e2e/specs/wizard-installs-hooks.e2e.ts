@@ -8,7 +8,7 @@ void browser;
 describe("Plan 11 — wizard step 2 install_hooks runs on Next when checkbox is checked", () => {
   it("after advancing past step 2 with the box checked, hooks_health reports healthy", async () => {
     resetTestState();
-    writeTestSettings({ cmd: "claude", defaultArgs: [] });
+    writeTestSettings({ cmd: "claude", defaultArgs: [], suppressWizardAndTutorial: false });
 
     await waitForWizardOpen();
 

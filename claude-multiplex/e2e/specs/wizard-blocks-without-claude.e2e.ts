@@ -18,7 +18,7 @@ describe("Plan 11 — wizard step 2 blocks Next when claude CLI not detected", (
 
   it("Next is disabled when claude is missing; Re-check button shown", async () => {
     resetTestState();
-    writeTestSettings({ cmd: "claude", defaultArgs: [] });
+    writeTestSettings({ cmd: "claude", defaultArgs: [], suppressWizardAndTutorial: false });
 
     await waitForWizardOpen();
     await wait(500);
