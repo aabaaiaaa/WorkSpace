@@ -507,6 +507,61 @@ etc.).
 
 ---
 
+## 15. Release pipeline changes
+
+The client-side updater hits the GitLab Releases API; therefore each
+shipped version must exist as a GitLab Release object (currently
+releases are just zips in `dist-release/` on `main` with no Release
+object cut). We add ONE new script and leave the existing
+`build-release.ps1` untouched.
+
+### Per-release workflow (after this plan lands)
+
+1. Run `claude-multiplex/scripts/build-release.ps1` — produces
+   `dist-release/claude-multiplex-v<ver>-windows-x64.zip` (unchanged).
+2. Commit + push the zip + any version bump in `tauri.conf.json`.
+3. Run `claude-multiplex/scripts/publish-release.ps1` (NEW). This
+   script:
+   - Reads version from `src-tauri/tauri.conf.json`.
+   - Computes SHA-256 of the zip in `dist-release/`.
+   - Verifies the commit is pushed (`git rev-parse HEAD` matches
+     `git rev-parse origin/main`) — refuses to publish a release for
+     an unpushed commit.
+   - Creates the git tag `v<ver>` via the GitLab API
+     (`POST /projects/:id/repository/tags`).
+   - Creates the GitLab Release
+     (`POST /projects/:id/releases`) with:
+     - `tag_name = "v<ver>"`
+     - `name = "v<ver>"`
+     - `description` containing `sha256: <hex>` on its own line,
+       plus any human-readable notes from the operator (passed via
+       `-Notes` arg or read from `dist-release/notes-v<ver>.md`
+       if present).
+     - asset link pointing at the zip's raw URL in the repo
+       (`https://gitlab.com/.../-/raw/main/dist-release/<zipname>`).
+   - The script does NOT build binaries; that's `build-release.ps1`'s
+     job.
+4. Done — within ~5 s of the next user launching the app, the banner
+   appears.
+
+### Auth for `publish-release.ps1`
+
+Reads an env var `GITLAB_RELEASE_TOKEN` (separate from the client
+read tokens). The token needs `api` scope (write to releases).
+Maintainers set this once; users never see it.
+
+### Script self-checks
+
+Before any API call, the script verifies:
+
+- Zip exists at the expected path.
+- Tag `v<ver>` does not already exist (idempotency: refuse rather
+  than overwrite, force user to bump version).
+- `GITLAB_RELEASE_TOKEN` is set; otherwise prints the env-var name
+  and exits 1.
+
+---
+
 ## 14. Out-of-scope reminders
 
 - No silent / auto-applied updates.
