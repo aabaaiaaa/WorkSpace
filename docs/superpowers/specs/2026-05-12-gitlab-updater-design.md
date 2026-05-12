@@ -222,7 +222,7 @@ If sentinel exists AND *.old.* files exist → rollback path:
 |---|---|
 | Rename step fails | Roll back any renames already done; emit `Failed(FileLock)`. Don't proceed to copy. |
 | Copy mid-way fails | Same rollback. Emit `Failed(FileLock)`. |
-| Spawn of new exe fails | Renames already rolled back (we spawn last). Banner: "Update applied but couldn't relaunch — close and reopen manually". |
+| Spawn of new exe fails | Swap is already committed to disk (new files in place, old files renamed); no rollback. Banner: "Update applied but couldn't relaunch — close and reopen manually". Sentinel was already deleted in step 5, so next startup proceeds normally and cleans the `.old.<tag>` siblings. |
 | Download truncated / SHA mismatch | Abort before any swap. Temp files cleaned. |
 | Network / 401 / 403 | Banner shows actual reason ("GitLab returned 401 — check your PAT"). |
 
